@@ -33,9 +33,28 @@ uv run straddle list                                      # what's available
 uv run straddle record   --minutes 30                     # save live data
 uv run straddle backtest --data data/                     # test a strategy on it
 uv run straddle paper    --product straddle --minutes 60  # trade live, on paper
+uv run straddle dashboard                                 # watch it in the browser
 ```
 
-Each run writes `report.json`, `equity.parquet` and `fills.parquet` to `runs/`.
+Each run writes `report.json`, `equity.parquet`, `fills.parquet` and `events.jsonl` to `runs/`.
+
+## Dashboard
+
+`straddle dashboard` opens a local web page (http://127.0.0.1:8050) that lists every run
+in `runs/` and shows how it performed:
+
+![Dashboard showing a finished paper run](docs/dashboard.jpg)
+
+- **Runs list:** every paper run and backtest, with status (live, done, stopped) and PnL.
+- **KPI tiles:** equity, net PnL, fees, trades, position and max drawdown.
+- **Charts** with a shared crosshair: package bid/mid/ask with buy and sell fills, equity,
+  position, implied vs realized volatility, and spot.
+- **Tables:** current quotes for each leg, and the trade history.
+- **Live and replay:** live paper runs update every second. Finished runs and backtests
+  can be replayed at 1× to 300× speed, or scrubbed to any moment.
+
+It reads the `events.jsonl` file each run writes as it goes, so you can open it before,
+during or after a run. It binds to localhost only and needs no extra Python packages.
 
 ---
 
@@ -56,7 +75,8 @@ flowchart LR
     E{{"engine<br/><i>event loop</i>"}}
     S["strategies<br/><i>long, short, flat</i>"]
     X["execution<br/><i>paper broker, fees</i>"]
-    R[("results<br/><i>report, equity, fills</i>")]
+    R[("results<br/><i>report, events, fills</i>")]
+    UI["dashboard<br/><i>live and replay</i>"]
 
     V --> D
     H --> D
@@ -65,10 +85,11 @@ flowchart LR
     E <-->|"snapshot / decision"| S
     E <-->|"order / fill"| X
     E --> R
+    R --> UI
 ```
 
 `core` (instruments, quotes, packages, snapshots) is the shared language between all of
-them, and `apps` + `cli.py` wire them into the three commands.
+them, and `apps` + `cli.py` wire them into the commands.
 
 ## Workflow
 
@@ -87,7 +108,8 @@ flowchart LR
         E1["Step 1: fill the last decision<br/>at this snapshot's prices"] --> E2["Step 2: value<br/>the position"] --> E3["Step 3: strategy<br/>decides"]
     end
 
-    LOOP --> OUT[("report.json<br/>equity.parquet<br/>fills.parquet")]
+    LOOP --> OUT[("report.json<br/>events.jsonl<br/>fills.parquet")]
+    OUT --> UI["Dashboard"]
 ```
 
 | Command | Data comes from | Runs the engine? |
@@ -95,6 +117,7 @@ flowchart LR
 | `straddle record` | live venue → saved to disk | no |
 | `straddle paper` | live venue → saved to disk **and** traded | yes |
 | `straddle backtest` | saved recordings, replayed in time order | yes |
+| `straddle dashboard` | the `runs/` folder | no, it only displays results |
 
 A decision is always filled on the **next** snapshot, so a strategy can never trade on prices
 it had no time to react to.
@@ -118,8 +141,9 @@ src/crypto_straddle/
 │   └── library/         vol_gap.py · flat.py
 ├── data/          live feed, recordings, historical sources
 ├── execution/     paper broker and fee models
-├── engine/        event loop, results, metrics
+├── engine/        event loop, event log, results, metrics
 ├── apps/          record · backtest · paper workflows
+├── dashboard/     local web UI: server, run store, static page
 └── cli.py
 ```
 

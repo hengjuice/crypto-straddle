@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Straddle Dashboard</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/uplot@1.6.30/dist/uPlot.min.css">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="logo" aria-hidden="true">◆</span> crypto-straddle <span class="muted">dashboard</span></div>
+    <div class="topbar-right">
+      <span id="conn" class="conn" role="status">Connecting…</span>
+      <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle light or dark theme">◐</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar" aria-label="Runs">
+      <div class="sidebar-head">
+        <h2>Runs</h2>
+        <span id="runs-count" class="muted"></span>
+      </div>
+      <table class="runs-table">
+        <thead><tr><th>Run</th><th>Status</th><th class="num">PnL</th></tr></thead>
+        <tbody id="runs-body"></tbody>
+      </table>
+      <p id="runs-empty" class="hint" hidden>
+        No runs yet. Start one with<br><code>straddle paper</code> or <code>straddle backtest</code>.
+      </p>
+    </aside>
+
+    <main class="main">
+      <section id="empty-state" class="empty">
+        <div class="empty-icon" aria-hidden="true">◇</div>
+        <p>Select a run to see its performance.</p>
+        <p class="muted">Live paper runs update every second. Finished runs and backtests can be replayed.</p>
+      </section>
+
+      <section id="run-view" hidden>
+        <div class="run-head">
+          <div>
+            <h1 id="run-title"></h1>
+            <div id="run-meta" class="chips"></div>
+          </div>
+          <div class="playback" aria-label="Playback">
+            <span id="live-badge" class="live-badge" hidden>● Live</span>
+            <button id="btn-restart" class="icon-btn" type="button" aria-label="Replay from the start">⏮</button>
+            <button id="btn-play" class="icon-btn" type="button" aria-label="Play">▶</button>
+            <select id="speed" aria-label="Replay speed">
+              <option value="1">1×</option>
+              <option value="10">10×</option>
+              <option value="60" selected>60×</option>
+              <option value="300">300×</option>
+            </select>
+            <input id="scrubber" type="range" min="1" max="1" value="1" aria-label="Position in run">
+            <button id="btn-live" class="pill-btn" type="button" hidden>Jump to live</button>
+            <span id="clock" class="clock"></span>
+          </div>
+        </div>
+
+        <div id="kpis" class="kpis"></div>
+
+        <div class="charts">
+          <figure class="card span-2">
+            <figcaption>Package price <span class="muted">bid, mid and ask, with fills</span></figcaption>
+            <div id="chart-price" class="chart"></div>
+          </figure>
+          <figure class="card">
+            <figcaption>Equity <span class="muted">USD</span></figcaption>
+            <div id="chart-equity" class="chart"></div>
+          </figure>
+          <figure class="card">
+            <figcaption>Position <span class="muted">contracts, negative = short</span></figcaption>
+            <div id="chart-position" class="chart"></div>
+          </figure>
+          <figure class="card">
+            <figcaption>Volatility <span class="muted">implied vs realized (15 min), annualized %</span></figcaption>
+            <div id="chart-vol" class="chart"></div>
+          </figure>
+          <figure class="card">
+            <figcaption>Spot <span class="muted">USD</span></figcaption>
+            <div id="chart-spot" class="chart"></div>
+          </figure>
+        </div>
+
+        <div class="tables">
+          <section class="card">
+            <h3>Current quotes <span id="quotes-time" class="muted"></span></h3>
+            <div class="scroll">
+              <table class="data-table">
+                <thead><tr><th>Leg</th><th class="num">Bid size</th><th class="num">Bid</th><th class="num">Ask</th><th class="num">Ask size</th><th class="num">IV</th><th class="num">Delta</th></tr></thead>
+                <tbody id="legs-body"></tbody>
+              </table>
+            </div>
+          </section>
+          <section class="card">
+            <h3>Trades <span id="trades-count" class="muted"></span></h3>
+            <div class="scroll tall">
+              <table class="data-table">
+                <thead><tr><th>Time</th><th>Side</th><th class="num">Contracts</th><th class="num">Price</th><th class="num">Fees</th><th>Reason</th></tr></thead>
+                <tbody id="trades-body"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/uplot@1.6.30/dist/uPlot.iife.min.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

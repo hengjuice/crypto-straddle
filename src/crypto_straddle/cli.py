@@ -10,7 +10,7 @@ from pathlib import Path
 
 from crypto_straddle.apps import backtest, paper_trade, record
 from crypto_straddle.data import LiveFeed, RecordingSource
-from crypto_straddle.engine import RunResult
+from crypto_straddle.engine import EVENTS_FILE, RunResult
 from crypto_straddle.execution import BrokerConfig
 from crypto_straddle.products import PRODUCTS, make_product
 from crypto_straddle.strategies import STRATEGIES, make_strategy
@@ -57,9 +57,9 @@ def cmd_backtest(args: argparse.Namespace) -> int:
             rebalance_band=args.band if args.band is not None else BrokerConfig.rebalance_band,
             costs=costs_for(first.venue),
         )
-    result = backtest(source, make_strategy(args.strategy), config)
-    result.extra["data"] = [str(p) for p in args.data]
     out = args.out or Path("runs") / f"backtest_{args.strategy}_{_stamp()}"
+    result = backtest(source, make_strategy(args.strategy), config, events_path=out / EVENTS_FILE)
+    result.extra["data"] = [str(p) for p in args.data]
     result.save(out)
     _print_summary(result)
     print(f"saved to {out}")
@@ -81,6 +81,13 @@ def cmd_paper(args: argparse.Namespace) -> int:
     if stats.stopped_early:
         print(f"feed stopped early after repeated errors ({stats.last_error}); partial results saved", file=sys.stderr)
         return 1
+    return 0
+
+
+def cmd_dashboard(args: argparse.Namespace) -> int:
+    from crypto_straddle.dashboard import serve
+
+    serve(args.runs, host=args.host, port=args.port, open_browser=not args.no_browser)
     return 0
 
 
@@ -126,6 +133,13 @@ def build_parser() -> argparse.ArgumentParser:
     pp.add_argument("--minutes", type=float, default=60.0)
     trading_args(pp)
     pp.set_defaults(func=cmd_paper)
+
+    db = sub.add_parser("dashboard", help="open the web dashboard for live and past runs")
+    db.add_argument("--runs", type=Path, default=Path("runs"), help="folder containing run outputs")
+    db.add_argument("--host", default="127.0.0.1")
+    db.add_argument("--port", type=int, default=8050)
+    db.add_argument("--no-browser", action="store_true", help="don't open a browser tab")
+    db.set_defaults(func=cmd_dashboard)
 
     ls = sub.add_parser("list", help="show available venues, products and strategies")
     ls.set_defaults(func=cmd_list)

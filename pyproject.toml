@@ -1,7 +1,7 @@
 [project]
 name = "crypto-straddle"
-version = "0.1.0"
-description = "Record, backtest and paper-trade BTC option strangles on Derive using public market data"
+version = "0.2.0"
+description = "Record, backtest and paper-trade option packages on crypto venues using public market data"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

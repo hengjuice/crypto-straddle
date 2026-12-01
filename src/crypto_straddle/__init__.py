@@ -1,16 +1,15 @@
-"""Record, backtest and paper-trade BTC option strangles on Derive."""
+"""Record, backtest and paper-trade option packages on crypto venues.
 
-from crypto_straddle.market import OptionInstrument, OptionQuote, Snapshot, Strangle
-from crypto_straddle.strategy import Decision, Side, Strategy
+Package map:
 
-__all__ = [
-    "Decision",
-    "OptionInstrument",
-    "OptionQuote",
-    "Side",
-    "Snapshot",
-    "Strangle",
-    "Strategy",
-]
+- ``core``        venue-agnostic types: instruments, quotes, packages, snapshots
+- ``venues``      exchange adapters (Derive today)
+- ``products``    which package to trade (strangle, straddle)
+- ``strategies``  whether to be long, short or flat
+- ``data``        live feeds, recordings, historical sources
+- ``execution``   paper broker and fee models
+- ``engine``      the trading loop, results and metrics
+- ``apps``        record / backtest / paper workflows used by the CLI
+"""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

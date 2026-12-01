@@ -1,31 +1,36 @@
-"""Command line: ``straddle record | backtest | paper``."""
+"""Command line: ``straddle record | backtest | paper | list``."""
 
 from __future__ import annotations
 
 import argparse
-import json
 import logging
 import sys
-from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-from crypto_straddle.broker import BrokerConfig
-from crypto_straddle.derive import DeriveClient
-from crypto_straddle.engine import run
-from crypto_straddle.feed import LiveFeed, StreamStats, load_snapshots, stream
-from crypto_straddle.strategy import STRATEGIES, make_strategy
+from crypto_straddle.apps import backtest, paper_trade, record
+from crypto_straddle.data import LiveFeed, RecordingSource
+from crypto_straddle.engine import RunResult
+from crypto_straddle.execution import BrokerConfig
+from crypto_straddle.products import PRODUCTS, make_product
+from crypto_straddle.strategies import STRATEGIES, make_strategy
+from crypto_straddle.venues import VENUES, costs_for, make_venue
 
 
 def _stamp() -> str:
     return datetime.now(tz=timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
 
-def _broker_config(args: argparse.Namespace) -> BrokerConfig:
-    return BrokerConfig(capital=args.capital, rebalance_band=args.band)
+def _iso_to_ts(value: str | None) -> float | None:
+    return None if value is None else datetime.fromisoformat(value).replace(tzinfo=timezone.utc).timestamp()
 
 
-def _print_summary(report: dict) -> None:
+def _feed(args: argparse.Namespace) -> LiveFeed:
+    return LiveFeed(make_venue(args.venue), make_product(args.product), underlying=args.underlying)
+
+
+def _print_summary(result: RunResult) -> None:
+    report = result.report()
     m = report["metrics"]
     sharpe = "n/a" if m["sharpe"] is None else f"{m['sharpe']:.2f}"
     print(
@@ -36,39 +41,42 @@ def _print_summary(report: dict) -> None:
 
 
 def cmd_record(args: argparse.Namespace) -> int:
-    out = args.out or Path("data") / f"btc_{_stamp()}.jsonl"
-    stats = StreamStats()
-    feed = LiveFeed(DeriveClient())
-    for _ in stream(feed, seconds=args.minutes * 60, interval=args.interval, save_to=out, stats=stats):
-        pass
-    print(f"recorded {stats.snapshots} snapshots to {out} ({stats.errors} errors, {stats.empty} empty polls)")
+    path = args.out or Path("data") / args.venue / f"{args.underlying.lower()}_{args.product}_{_stamp()}.jsonl"
+    stats = record(_feed(args), minutes=args.minutes, path=path, interval=args.interval)
+    print(f"recorded {stats.snapshots} snapshots to {path} ({stats.errors} errors, {stats.empty} empty polls)")
     return 1 if stats.stopped_early else 0
 
 
 def cmd_backtest(args: argparse.Namespace) -> int:
-    snapshots = load_snapshots(args.data)
-    result = run(snapshots, make_strategy(args.strategy), _broker_config(args))
-    result.extra["data"] = str(args.data)
+    source = RecordingSource(args.data, start=_iso_to_ts(args.start), end=_iso_to_ts(args.end))
+    config = None
+    if args.capital is not None or args.band is not None:
+        first = next(iter(source))
+        config = BrokerConfig(
+            capital=args.capital if args.capital is not None else BrokerConfig.capital,
+            rebalance_band=args.band if args.band is not None else BrokerConfig.rebalance_band,
+            costs=costs_for(first.venue),
+        )
+    result = backtest(source, make_strategy(args.strategy), config)
+    result.extra["data"] = [str(p) for p in args.data]
     out = args.out or Path("runs") / f"backtest_{args.strategy}_{_stamp()}"
     result.save(out)
-    _print_summary(result.report())
+    _print_summary(result)
     print(f"saved to {out}")
     return 0
 
 
 def cmd_paper(args: argparse.Namespace) -> int:
-    out = args.out or Path("runs") / f"paper_{args.strategy}_{_stamp()}"
-    stats = StreamStats()
-    feed = LiveFeed(DeriveClient())
-    snapshots = stream(feed, seconds=args.minutes * 60, interval=args.interval, save_to=out / "snapshots.jsonl", stats=stats)
-    try:
-        result = run(snapshots, make_strategy(args.strategy), _broker_config(args))
-    except ValueError:
+    out = args.out or Path("runs") / f"paper_{args.venue}_{args.product}_{args.strategy}_{_stamp()}"
+    config = BrokerConfig(
+        capital=args.capital if args.capital is not None else BrokerConfig.capital,
+        rebalance_band=args.band if args.band is not None else BrokerConfig.rebalance_band,
+    )
+    result, stats = paper_trade(_feed(args), make_strategy(args.strategy), minutes=args.minutes, out_dir=out, interval=args.interval, config=config)
+    if result is None:
         print(f"no snapshots collected; last error: {stats.last_error}", file=sys.stderr)
         return 1
-    result.extra["feed"] = asdict(stats)
-    result.save(out)
-    _print_summary(result.report())
+    _print_summary(result)
     print(f"saved to {out}")
     if stats.stopped_early:
         print(f"feed stopped early after repeated errors ({stats.last_error}); partial results saved", file=sys.stderr)
@@ -76,32 +84,51 @@ def cmd_paper(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_list(args: argparse.Namespace) -> int:
+    print("venues:    ", ", ".join(sorted(VENUES)))
+    print("products:  ", ", ".join(sorted(PRODUCTS)))
+    print("strategies:", ", ".join(sorted(STRATEGIES)))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="straddle", description=__doc__)
+    parser = argparse.ArgumentParser(prog="straddle", description="Record, backtest and paper-trade option packages.")
     parser.add_argument("-v", "--verbose", action="store_true")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    rec = sub.add_parser("record", help="save live snapshots to a JSON lines file")
+    def market_args(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--venue", choices=sorted(VENUES), default="derive")
+        p.add_argument("--product", choices=sorted(PRODUCTS), default="strangle")
+        p.add_argument("--underlying", default="BTC")
+        p.add_argument("--interval", type=float, default=1.0, help="seconds between polls")
+
+    def trading_args(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--strategy", choices=sorted(STRATEGIES), default="vol-gap")
+        p.add_argument("--capital", type=float, help=f"starting capital (default {BrokerConfig.capital:g})")
+        p.add_argument("--band", type=float, help=f"rebalance band, share of position (default {BrokerConfig.rebalance_band:g})")
+        p.add_argument("--out", type=Path)
+
+    rec = sub.add_parser("record", help="save live snapshots for later backtests")
+    market_args(rec)
     rec.add_argument("--minutes", type=float, default=10.0)
-    rec.add_argument("--interval", type=float, default=1.0, help="seconds between polls")
     rec.add_argument("--out", type=Path)
     rec.set_defaults(func=cmd_record)
 
-    for name, func, helptext in (
-        ("backtest", cmd_backtest, "run a strategy over a recording"),
-        ("paper", cmd_paper, "paper-trade live, recording as it goes"),
-    ):
-        p = sub.add_parser(name, help=helptext)
-        p.add_argument("--strategy", choices=sorted(STRATEGIES), default="vol-gap")
-        p.add_argument("--capital", type=float, default=10_000.0)
-        p.add_argument("--band", type=float, default=0.2, help="rebalance band, share of position")
-        p.add_argument("--out", type=Path)
-        if name == "backtest":
-            p.add_argument("--data", type=Path, required=True)
-        else:
-            p.add_argument("--minutes", type=float, default=60.0)
-            p.add_argument("--interval", type=float, default=1.0)
-        p.set_defaults(func=func)
+    bt = sub.add_parser("backtest", help="run a strategy over recorded or historical data")
+    bt.add_argument("--data", type=Path, nargs="+", required=True, help="recording files and/or folders")
+    bt.add_argument("--start", help="ISO time (UTC), e.g. 2026-12-01T00:00")
+    bt.add_argument("--end", help="ISO time (UTC)")
+    trading_args(bt)
+    bt.set_defaults(func=cmd_backtest)
+
+    pp = sub.add_parser("paper", help="paper-trade on live data")
+    market_args(pp)
+    pp.add_argument("--minutes", type=float, default=60.0)
+    trading_args(pp)
+    pp.set_defaults(func=cmd_paper)
+
+    ls = sub.add_parser("list", help="show available venues, products and strategies")
+    ls.set_defaults(func=cmd_list)
     return parser
 
 

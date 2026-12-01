@@ -4,36 +4,74 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from crypto_straddle.market import OptionInstrument, OptionQuote, Snapshot, Strangle
+from crypto_straddle.core import Leg, Option, Package, Quote, Snapshot
+from crypto_straddle.execution import NoCosts
 
 FIXTURES = Path(__file__).parent / "fixtures"
+SAMPLE = FIXTURES / "derive_btc_strangle_sample.jsonl"
 EXPIRY = 2_000_000_000  # far in the future
 
 
-def quote(name: str, bid: float, ask: float, size: float = 5.0, *, bid_size: float | None = None, ask_size: float | None = None, iv: float | None = 0.6, delta: float | None = None) -> OptionQuote:
-    return OptionQuote(
-        name=name,
-        bid=bid,
-        ask=ask,
-        bid_size=size if bid_size is None else bid_size,
-        ask_size=size if ask_size is None else ask_size,
-        mark=(bid + ask) / 2,
-        ts=1.0,
-        iv=iv,
-        delta=delta,
+def quote(name: str, bid: float, ask: float, size: float = 5.0, *, iv: float | None = 0.6, delta: float | None = None) -> Quote:
+    return Quote(name=name, bid=bid, ask=ask, bid_size=size, ask_size=size, mark=(bid + ask) / 2, ts=1.0, iv=iv, delta=delta)
+
+
+def option(strike: float, right: str, expiry: int = EXPIRY) -> Option:
+    return Option(f"BTC-X-{int(strike)}-{right}", "BTC", expiry, strike, right)
+
+
+def strangle(
+    call_strike: float = 61_000,
+    put_strike: float = 59_000,
+    *,
+    call_bid: float = 500,
+    call_ask: float = 520,
+    put_bid: float = 480,
+    put_ask: float = 500,
+    size: float = 5.0,
+    iv: float | None = 0.6,
+    expiry: int = EXPIRY,
+) -> Package:
+    call, put = option(call_strike, "C", expiry), option(put_strike, "P", expiry)
+    return Package(
+        "strangle",
+        (
+            Leg(call, quote(call.name, call_bid, call_ask, size, iv=iv, delta=0.4)),
+            Leg(put, quote(put.name, put_bid, put_ask, size, iv=iv, delta=-0.4)),
+        ),
     )
 
 
-def strangle(call_strike: float = 61_000, put_strike: float = 59_000, *, call_bid: float = 500, call_ask: float = 520, put_bid: float = 480, put_ask: float = 500, size: float = 5.0, iv: float | None = 0.6, expiry: int = EXPIRY) -> Strangle:
-    call = OptionInstrument(f"BTC-X-{int(call_strike)}-C", expiry, call_strike, "C")
-    put = OptionInstrument(f"BTC-X-{int(put_strike)}-P", expiry, put_strike, "P")
-    return Strangle(
-        call,
-        put,
-        quote(call.name, call_bid, call_ask, size, iv=iv, delta=0.4),
-        quote(put.name, put_bid, put_ask, size, iv=iv, delta=-0.4),
-    )
+def snapshot(ts: float, spot: float = 60_000, package: Package | None = None) -> Snapshot:
+    return Snapshot(ts=ts, venue="test", underlying="BTC", spot=spot, package=package or strangle())
 
 
-def snapshot(ts: float, spot: float = 60_000, s: Strangle | None = None) -> Snapshot:
-    return Snapshot(ts=ts, spot=spot, strangle=s or strangle())
+class FakeVenue:
+    name = "fake"
+
+    def __init__(self):
+        self.option_loads = 0
+        self.fail = False
+
+    def spot(self, underlying):
+        if self.fail:
+            raise RuntimeError("down")
+        return 60_000.0
+
+    def options(self, underlying):
+        self.option_loads += 1
+        return [Option(f"{k}-{r}", underlying, EXPIRY, k, r) for k in (59_000, 61_000, 63_000) for r in ("C", "P")]
+
+    def option_quotes(self, underlying, expiry):
+        return {f"{k}-{r}": quote(f"{k}-{r}", 100, 105) for k in (59_000, 61_000, 63_000) for r in ("C", "P")}
+
+    def costs(self):
+        return NoCosts()
+
+
+class Clock:
+    def __init__(self, now=1_000_000.0):
+        self.now = now
+
+    def __call__(self):
+        return self.now

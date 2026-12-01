@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 
-from crypto_straddle.market import SECONDS_PER_YEAR
+from crypto_straddle.core import SECONDS_PER_YEAR
 
 
 def max_drawdown(equity: Sequence[float]) -> float:
@@ -18,10 +18,7 @@ def max_drawdown(equity: Sequence[float]) -> float:
 
 
 def sharpe(times: Sequence[float], equity: Sequence[float]) -> float | None:
-    """Annualized Sharpe of per-step returns, scaled by the real average step length.
-
-    Returns None when there is too little data to say anything.
-    """
+    """Annualized Sharpe of per-step returns, scaled by the real average step length."""
     if len(equity) < 3 or len(times) != len(equity):
         return None
     returns = [(b - a) / a for a, b in zip(equity, equity[1:]) if a > 0]

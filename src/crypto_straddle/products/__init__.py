@@ -1,0 +1,24 @@
+"""What to trade. Register new products in ``PRODUCTS``."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from crypto_straddle.products.base import LiquidityRules, MarketView, Product
+from crypto_straddle.products.straddle import Straddle
+from crypto_straddle.products.strangle import Strangle
+
+PRODUCTS: dict[str, Callable[[], Product]] = {
+    "strangle": Strangle,
+    "straddle": Straddle,
+}
+
+
+def make_product(name: str) -> Product:
+    try:
+        return PRODUCTS[name]()
+    except KeyError:
+        raise ValueError(f"unknown product {name!r}; choose from {sorted(PRODUCTS)}") from None
+
+
+__all__ = ["PRODUCTS", "LiquidityRules", "MarketView", "Product", "Straddle", "Strangle", "make_product"]

@@ -1,12 +1,17 @@
-"""What to trade. Register new products in ``PRODUCTS``."""
+"""What to trade.
+
+- ``interface.py``  what every product must implement, plus MarketView and LiquidityRules
+- ``library/``      the products themselves, one per file
+
+Register new products in ``PRODUCTS`` below.
+"""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 
-from crypto_straddle.products.base import LiquidityRules, MarketView, Product
-from crypto_straddle.products.straddle import Straddle
-from crypto_straddle.products.strangle import Strangle
+from crypto_straddle.products.interface import LiquidityRules, MarketView, Product
+from crypto_straddle.products.library import Straddle, Strangle
 
 PRODUCTS: dict[str, Callable[[], Product]] = {
     "strangle": Strangle,

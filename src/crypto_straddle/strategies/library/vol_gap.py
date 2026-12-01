@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from crypto_straddle.core import Snapshot
-from crypto_straddle.strategies.base import Context, Decision, Side
+from crypto_straddle.strategies.interface import Context, Decision, Side
 
 
 @dataclass

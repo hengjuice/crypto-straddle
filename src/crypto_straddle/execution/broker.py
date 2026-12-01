@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 
 from crypto_straddle.core import Package, Snapshot
 from crypto_straddle.execution.costs import CostModel, NoCosts
-from crypto_straddle.strategies.base import Decision, Side
+from crypto_straddle.strategies.interface import Decision, Side
 
 _TINY = 1e-9
 

@@ -9,8 +9,8 @@ from dataclasses import dataclass, field
 
 from crypto_straddle.core import Option, Snapshot
 from crypto_straddle.data.recording import RecordingWriter
-from crypto_straddle.products.base import MarketView, Product
-from crypto_straddle.venues.base import Venue
+from crypto_straddle.products.interface import MarketView, Product
+from crypto_straddle.venues.interface import Venue
 
 log = logging.getLogger(__name__)
 

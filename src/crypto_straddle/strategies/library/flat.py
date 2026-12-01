@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from crypto_straddle.core import Snapshot
-from crypto_straddle.strategies.base import Context, Decision
+from crypto_straddle.strategies.interface import Context, Decision
 
 
 class StayFlat:

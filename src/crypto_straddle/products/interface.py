@@ -1,7 +1,7 @@
 """Products decide *which* package to trade right now (e.g. which strikes and expiry).
 
-To add a product: write a class with a ``select(market) -> Package | None`` method and
-register it in ``products/__init__.py``.
+To add a product: create ``library/<name>.py`` with a class that has a
+``select(market) -> Package | None`` method, then register it in ``products/__init__.py``.
 """
 
 from __future__ import annotations

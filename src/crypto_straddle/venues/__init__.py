@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from crypto_straddle.execution.costs import CostModel, ProportionalCosts
-from crypto_straddle.venues.base import Venue
+from crypto_straddle.venues.interface import Venue
 from crypto_straddle.venues.derive import DeriveFees, DeriveVenue
 
 # name -> factory for a live connection

@@ -1,13 +1,19 @@
-"""When to trade. Register new strategies in ``STRATEGIES``."""
+"""When to trade.
+
+- ``interface.py``  what every strategy must implement (Strategy, Decision, Side, Context)
+- ``signals/``      reusable building blocks, e.g. realized volatility
+- ``library/``      the strategies themselves, one per file
+
+Register new strategies in ``STRATEGIES`` below.
+"""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 
-from crypto_straddle.strategies.base import Context, Decision, Side, Strategy
-from crypto_straddle.strategies.flat import StayFlat
-from crypto_straddle.strategies.indicators import SpotHistory
-from crypto_straddle.strategies.vol_gap import VolGap
+from crypto_straddle.strategies.interface import Context, Decision, Side, Strategy
+from crypto_straddle.strategies.library import StayFlat, VolGap
+from crypto_straddle.strategies.signals import SpotHistory
 
 STRATEGIES: dict[str, Callable[[], Strategy]] = {
     "vol-gap": VolGap,

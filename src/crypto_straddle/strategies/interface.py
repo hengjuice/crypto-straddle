@@ -1,7 +1,7 @@
 """Strategies decide *whether* to be long, short or flat the selected package.
 
-To add a strategy: write a class with ``name`` and ``decide(snapshot, context)`` and
-register it in ``strategies/__init__.py``.
+To add a strategy: create ``library/<name>.py`` with a class that has ``name`` and
+``decide(snapshot, context)``, then register it in ``strategies/__init__.py``.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from enum import Enum
 from typing import Protocol
 
 from crypto_straddle.core import Snapshot
-from crypto_straddle.strategies.indicators import SpotHistory
+from crypto_straddle.strategies.signals.volatility import SpotHistory
 
 
 class Side(str, Enum):

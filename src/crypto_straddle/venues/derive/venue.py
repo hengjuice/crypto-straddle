@@ -1,4 +1,4 @@
-"""Derive (formerly Lyra) as a :class:`~crypto_straddle.venues.base.Venue`."""
+"""Derive (formerly Lyra) as a :class:`~crypto_straddle.venues.interface.Venue`."""
 
 from __future__ import annotations
 

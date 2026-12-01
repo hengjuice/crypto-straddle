@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from crypto_straddle.core import Leg, Package
-from crypto_straddle.products.base import LiquidityRules, MarketView
+from crypto_straddle.products.interface import LiquidityRules, MarketView
 
 
 @dataclass

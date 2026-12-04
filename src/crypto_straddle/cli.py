@@ -22,7 +22,11 @@ def _stamp() -> str:
 
 
 def _iso_to_ts(value: str | None) -> float | None:
-    return None if value is None else datetime.fromisoformat(value).replace(tzinfo=timezone.utc).timestamp()
+    return (
+        None
+        if value is None
+        else datetime.fromisoformat(value).replace(tzinfo=timezone.utc).timestamp()
+    )
 
 
 def _feed(args: argparse.Namespace) -> LiveFeed:
@@ -41,14 +45,32 @@ def _print_summary(result: RunResult) -> None:
 
 
 def cmd_record(args: argparse.Namespace) -> int:
-    path = args.out or Path("data") / args.venue / f"{args.underlying.lower()}_{args.product}_{_stamp()}.jsonl"
-    stats = record(_feed(args), minutes=args.minutes, path=path, interval=args.interval)
-    print(f"recorded {stats.snapshots} snapshots to {path} ({stats.errors} errors, {stats.empty} empty polls)")
+    path = (
+        args.out
+        or Path("data") / args.venue / f"{args.underlying.lower()}_{args.product}_{_stamp()}.jsonl"
+    )
+    feed = _feed(args)
+    try:
+        stats = record(feed, minutes=args.minutes, path=path, interval=args.interval)
+    finally:
+        feed.close()
+    print(
+        f"recorded {stats.snapshots} snapshots to {path} ({stats.errors} errors, {stats.empty} empty polls)"
+    )
     return 1 if stats.stopped_early else 0
 
 
 def cmd_backtest(args: argparse.Namespace) -> int:
     source = RecordingSource(args.data, start=_iso_to_ts(args.start), end=_iso_to_ts(args.end))
+    # Validate before opening a result log or using the first snapshot's fee model.
+    identity = None
+    for snap in source:
+        if args.venue is not None and snap.venue != args.venue:
+            raise ValueError(f"recording venue {snap.venue!r} does not match {args.venue!r}")
+        current = (snap.venue, snap.underlying, snap.package.kind)
+        if identity is not None and current != identity:
+            raise ValueError("one backtest must use one venue, underlying and product kind")
+        identity = current
     config = None
     if args.capital is not None or args.band is not None:
         first = next(iter(source))
@@ -72,14 +94,28 @@ def cmd_paper(args: argparse.Namespace) -> int:
         capital=args.capital if args.capital is not None else BrokerConfig.capital,
         rebalance_band=args.band if args.band is not None else BrokerConfig.rebalance_band,
     )
-    result, stats = paper_trade(_feed(args), make_strategy(args.strategy), minutes=args.minutes, out_dir=out, interval=args.interval, config=config)
+    feed = _feed(args)
+    try:
+        result, stats = paper_trade(
+            feed,
+            make_strategy(args.strategy),
+            minutes=args.minutes,
+            out_dir=out,
+            interval=args.interval,
+            config=config,
+        )
+    finally:
+        feed.close()
     if result is None:
         print(f"no snapshots collected; last error: {stats.last_error}", file=sys.stderr)
         return 1
     _print_summary(result)
     print(f"saved to {out}")
     if stats.stopped_early:
-        print(f"feed stopped early after repeated errors ({stats.last_error}); partial results saved", file=sys.stderr)
+        print(
+            f"feed stopped early after repeated errors ({stats.last_error}); partial results saved",
+            file=sys.stderr,
+        )
         return 1
     return 0
 
@@ -99,7 +135,9 @@ def cmd_list(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="straddle", description="Record, backtest and paper-trade option packages.")
+    parser = argparse.ArgumentParser(
+        prog="straddle", description="Record, backtest and paper-trade option packages."
+    )
     parser.add_argument("-v", "--verbose", action="store_true")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -111,9 +149,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     def trading_args(p: argparse.ArgumentParser) -> None:
         p.add_argument("--strategy", choices=sorted(STRATEGIES), default="vol-gap")
-        p.add_argument("--capital", type=float, help=f"starting capital (default {BrokerConfig.capital:g})")
-        p.add_argument("--band", type=float, help=f"rebalance band, share of position (default {BrokerConfig.rebalance_band:g})")
-        p.add_argument("--out", type=Path)
+        p.add_argument(
+            "--capital", type=float, help=f"starting capital (default {BrokerConfig.capital:g})"
+        )
+        p.add_argument(
+            "--band",
+            type=float,
+            help=f"rebalance band, share of position (default {BrokerConfig.rebalance_band:g})",
+        )
+        p.add_argument("--out", "--output", dest="out", type=Path)
 
     rec = sub.add_parser("record", help="save live snapshots for later backtests")
     market_args(rec)
@@ -122,7 +166,10 @@ def build_parser() -> argparse.ArgumentParser:
     rec.set_defaults(func=cmd_record)
 
     bt = sub.add_parser("backtest", help="run a strategy over recorded or historical data")
-    bt.add_argument("--data", type=Path, nargs="+", required=True, help="recording files and/or folders")
+    bt.add_argument(
+        "--data", type=Path, nargs="+", required=True, help="recording files and/or folders"
+    )
+    bt.add_argument("--venue", help="require recordings from this venue")
     bt.add_argument("--start", help="ISO time (UTC), e.g. 2026-12-01T00:00")
     bt.add_argument("--end", help="ISO time (UTC)")
     trading_args(bt)
@@ -148,7 +195,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING, format="%(asctime)s %(levelname)s %(message)s")
+    logging.basicConfig(
+        level=logging.INFO if args.verbose else logging.WARNING,
+        format="%(asctime)s %(levelname)s %(message)s",
+    )
     return args.func(args)
 
 

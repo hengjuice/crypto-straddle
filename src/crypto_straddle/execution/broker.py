@@ -120,7 +120,9 @@ class PaperBroker:
         equity = max(self.equity(snap), 0.0)
         if decision.side is Side.LONG:
             budget = min(size * self.config.capital, equity)
-            cost = package.ask * (1 + self.config.slippage_bps / 1e4) + self._variable_fees(package, snap.spot, buying=True)
+            cost = package.ask * (1 + self.config.slippage_bps / 1e4) + self._variable_fees(
+                package, snap.spot, buying=True
+            )
             return budget / cost if cost > 0 else 0.0
         notional = min(size * self.config.capital, equity / self.config.short_collateral)
         return -notional / package.ask if package.ask > 0 else 0.0
@@ -137,8 +139,13 @@ class PaperBroker:
 
     def _variable_fees(self, package: Package, spot: float, *, buying: bool) -> float:
         """Fees for one package contract, excluding fixed per-order fees (used for sizing)."""
-        per_one = sum(self.config.costs.leg_fee(abs(leg.ratio), leg.fill_price(buying), spot) for leg in package.legs)
-        per_zero = sum(self.config.costs.leg_fee(1e-12, leg.fill_price(buying), spot) for leg in package.legs)
+        per_one = sum(
+            self.config.costs.leg_fee(abs(leg.ratio), leg.fill_price(buying), spot)
+            for leg in package.legs
+        )
+        per_zero = sum(
+            self.config.costs.leg_fee(1e-12, leg.fill_price(buying), spot) for leg in package.legs
+        )
         return max(0.0, per_one - per_zero)
 
     def _close(self, snap: Snapshot, package: Package, *, reason: str) -> Fill:

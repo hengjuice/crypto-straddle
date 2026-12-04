@@ -10,12 +10,26 @@ from crypto_straddle.venues.derive.parsing import expiry_label, parse_option, pa
 
 # Shapes copied from real Derive v3 public responses.
 TICKER = {
-    "t": 1796046593858, "A": "5.51856", "a": "58", "B": "9.46446", "b": "45", "M": "41", "I": "59240",
+    "t": 1796046593858,
+    "A": "5.51856",
+    "a": "58",
+    "B": "9.46446",
+    "b": "45",
+    "M": "41",
+    "I": "59240",
     "option_pricing": {"d": "0.05736", "i": "0.63247", "bi": "0.64389", "ai": "0.68134"},
 }
 INSTRUMENT = {
-    "instrument_type": "option", "instrument_name": "BTC-20261201-62000-C", "is_active": True, "base_currency": "BTC",
-    "option_details": {"index": "BTC-USD", "expiry": 1796198400, "strike": "62000", "option_type": "C"},
+    "instrument_type": "option",
+    "instrument_name": "BTC-20261201-62000-C",
+    "is_active": True,
+    "base_currency": "BTC",
+    "option_details": {
+        "index": "BTC-USD",
+        "expiry": 1796198400,
+        "strike": "62000",
+        "option_type": "C",
+    },
 }
 
 
@@ -30,17 +44,29 @@ def test_parse_ticker_reads_compact_keys_and_greeks():
 def test_parse_option_and_rejects_non_options():
     opt = parse_option(INSTRUMENT)
     assert opt is not None
-    assert (opt.underlying, opt.right, opt.strike, opt.expiry, opt.active) == ("BTC", "C", 62000.0, 1796198400, True)
+    assert (opt.underlying, opt.right, opt.strike, opt.expiry, opt.active) == (
+        "BTC",
+        "C",
+        62000.0,
+        1796198400,
+        True,
+    )
     assert parse_option({"instrument_name": "BTC-PERP", "option_details": None}) is None
 
 
 def test_expiry_label_is_utc_date():
-    eight_am_utc = int(datetime(2026, 12, 1, 8, tzinfo=timezone.utc).timestamp())  # Derive's expiry time
+    eight_am_utc = int(
+        datetime(2026, 12, 1, 8, tzinfo=timezone.utc).timestamp()
+    )  # Derive's expiry time
     assert expiry_label(eight_am_utc) == "20261201"
 
 
 def _venue(handler) -> DeriveVenue:
-    client = DeriveClient("https://example.test/v3/public", transport=httpx.MockTransport(handler), sleep=lambda s: None)
+    client = DeriveClient(
+        "https://example.test/v3/public",
+        transport=httpx.MockTransport(handler),
+        sleep=lambda s: None,
+    )
     return DeriveVenue(client)
 
 
@@ -69,7 +95,9 @@ def test_options_follow_pagination():
         page = json.loads(request.content)["page"]
         raw = dict(INSTRUMENT, instrument_name=f"BTC-20261201-{62000 + page}-C")
         raw["option_details"] = dict(INSTRUMENT["option_details"], strike=str(62000 + page))
-        return httpx.Response(200, json={"result": {"instruments": [raw], "pagination": {"num_pages": 3}}})
+        return httpx.Response(
+            200, json={"result": {"instruments": [raw], "pagination": {"num_pages": 3}}}
+        )
 
     names = [o.name for o in _venue(handler).options("BTC")]
     assert names == ["BTC-20261201-62001-C", "BTC-20261201-62002-C", "BTC-20261201-62003-C"]
@@ -98,6 +126,8 @@ def test_derive_fees_use_the_cheaper_of_spot_rate_and_price_cap():
 def test_registry():
     assert "derive" in VENUES and "derive" in COSTS
     assert isinstance(costs_for("derive"), DeriveFees)
-    assert costs_for("somewhere-new").leg_fee(1, 100, 60_000) == pytest.approx(0.1)  # default 0.1% of premium
+    assert costs_for("somewhere-new").leg_fee(1, 100, 60_000) == pytest.approx(
+        0.1
+    )  # default 0.1% of premium
     with pytest.raises(ValueError, match="unknown venue"):
         make_venue("nope")

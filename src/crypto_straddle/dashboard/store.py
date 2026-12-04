@@ -79,7 +79,9 @@ class RunSummary:
             self.return_pct = self.pnl / self.capital * 100
         self._peak = equity if self._peak is None else max(self._peak, equity)
         if self._peak > 0:
-            self.max_drawdown_pct = max(self.max_drawdown_pct, (self._peak - equity) / self._peak * 100)
+            self.max_drawdown_pct = max(
+                self.max_drawdown_pct, (self._peak - equity) / self._peak * 100
+            )
 
 
 class RunStore:
@@ -113,7 +115,12 @@ class RunStore:
             return None
         events, next_offset = _read_lines(path, offset)
         summary = self._summarize(name, path)
-        return {"events": events, "next": next_offset, "status": summary.status, "summary": summary.public()}
+        return {
+            "events": events,
+            "next": next_offset,
+            "status": summary.status,
+            "summary": summary.public(),
+        }
 
     def _summarize(self, name: str, path: Path) -> RunSummary:
         summary = self._summaries.get(name)

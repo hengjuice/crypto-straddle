@@ -10,7 +10,7 @@ from crypto_straddle.core import Snapshot
 from crypto_straddle.engine import EventLog, RunResult, run
 from crypto_straddle.execution import BrokerConfig
 from crypto_straddle.strategies import Strategy
-from crypto_straddle.venues import costs_for
+from crypto_straddle.venues import accounting_for, costs_for
 
 
 def backtest(
@@ -50,5 +50,8 @@ def backtest(
                 }
             )
             result = run(stream, strategy, config, events=events)
-    result.extra.update(mode="backtest", venue=first.venue, underlying=first.underlying, product=first.package.kind)
+    result.extra.update(
+        mode="backtest", venue=first.venue, underlying=first.underlying, product=first.package.kind
+    )
+    result.extra.update(accounting_for(first.venue))
     return result

@@ -12,8 +12,26 @@ SAMPLE = FIXTURES / "derive_btc_strangle_sample.jsonl"
 EXPIRY = 2_000_000_000  # far in the future
 
 
-def quote(name: str, bid: float, ask: float, size: float = 5.0, *, iv: float | None = 0.6, delta: float | None = None) -> Quote:
-    return Quote(name=name, bid=bid, ask=ask, bid_size=size, ask_size=size, mark=(bid + ask) / 2, ts=1.0, iv=iv, delta=delta)
+def quote(
+    name: str,
+    bid: float,
+    ask: float,
+    size: float = 5.0,
+    *,
+    iv: float | None = 0.6,
+    delta: float | None = None,
+) -> Quote:
+    return Quote(
+        name=name,
+        bid=bid,
+        ask=ask,
+        bid_size=size,
+        ask_size=size,
+        mark=(bid + ask) / 2,
+        ts=1.0,
+        iv=iv,
+        delta=delta,
+    )
 
 
 def option(strike: float, right: str, expiry: int = EXPIRY) -> Option:
@@ -60,10 +78,18 @@ class FakeVenue:
 
     def options(self, underlying):
         self.option_loads += 1
-        return [Option(f"{k}-{r}", underlying, EXPIRY, k, r) for k in (59_000, 61_000, 63_000) for r in ("C", "P")]
+        return [
+            Option(f"{k}-{r}", underlying, EXPIRY, k, r)
+            for k in (59_000, 61_000, 63_000)
+            for r in ("C", "P")
+        ]
 
     def option_quotes(self, underlying, expiry):
-        return {f"{k}-{r}": quote(f"{k}-{r}", 100, 105) for k in (59_000, 61_000, 63_000) for r in ("C", "P")}
+        return {
+            f"{k}-{r}": quote(f"{k}-{r}", 100, 105)
+            for k in (59_000, 61_000, 63_000)
+            for r in ("C", "P")
+        }
 
     def costs(self):
         return NoCosts()

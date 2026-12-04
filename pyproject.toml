@@ -1,30 +1,46 @@
 [project]
-name = "crypto-straddle"
-version = "0.2.0"
-description = "Record, backtest and paper-trade option packages on crypto venues using public market data"
-readme = "README.md"
-requires-python = ">=3.11"
+name = "trading-system"
+version = "0.1.0"
+description = "Multi-strategy crypto research, backtesting and options paper trading"
+requires-python = ">=3.13,<3.14"
 dependencies = [
-  "httpx>=0.27",
-  "pandas>=2.2",
-  "pyarrow>=15",
+    "nautilus-trader==2.0.0rc10",
+    "numpy>=2,<3",
+    "pandas>=2.2,<4",
+    "httpx>=0.27,<1",
+    "pyarrow>=15",
+    "websockets>=15,<18",
 ]
 
 [project.scripts]
+trading = "trading_system.cli:main"
 straddle = "crypto_straddle.cli:main"
+trading-doctor = "trading_system.doctor:main"
+trading-backtest = "trading_system.runners.backtest:main"
+trading-download = "trading_system.data.coinbase:main"
+trading-historical = "trading_system.runners.historical:main"
+
+[dependency-groups]
+dev = ["pytest>=8,<10", "ruff>=0.14,<1"]
 
 [build-system]
-requires = ["hatchling>=1.25"]
+requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/crypto_straddle"]
+packages = ["src/trading_system", "src/crypto_straddle"]
 
-[dependency-groups]
-dev = [
-  "pytest>=8",
-]
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/crypto_straddle/**/*.py" = ["E501"]
+"tests/options/**/*.py" = ["E501"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["tests"]
+pythonpath = ["tests/options"]

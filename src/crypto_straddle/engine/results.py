@@ -46,8 +46,13 @@ class RunResult:
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / "report.json").write_text(json.dumps(self.report(), indent=2, default=str))
         pd.DataFrame(
-            {"ts": self.times, "equity": self.equity, "position": self.positions, "package_id": self.package_ids}
+            {
+                "ts": self.times,
+                "equity": self.equity,
+                "position": self.positions,
+                "package_id": self.package_ids,
+            }
         ).to_parquet(out_dir / "equity.parquet", index=False)
-        pd.DataFrame([asdict(f) for f in self.fills], columns=list(Fill.__dataclass_fields__)).to_parquet(
-            out_dir / "fills.parquet", index=False
-        )
+        pd.DataFrame(
+            [asdict(f) for f in self.fills], columns=list(Fill.__dataclass_fields__)
+        ).to_parquet(out_dir / "fills.parquet", index=False)

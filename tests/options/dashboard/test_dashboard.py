@@ -45,7 +45,11 @@ def test_store_summarizes_a_backtest(tmp_path):
     result = backtest(RecordingSource([SAMPLE]), AlwaysLong(), events_path=out / EVENTS_FILE)
     store = RunStore(tmp_path / "runs")
     [summary] = store.list_runs()
-    assert summary["name"] == "bt1" and summary["status"] == "finished" and summary["mode"] == "backtest"
+    assert (
+        summary["name"] == "bt1"
+        and summary["status"] == "finished"
+        and summary["mode"] == "backtest"
+    )
     assert summary["ticks"] == len(result.times)
     assert summary["trades"] == len(result.fills)
     assert summary["pnl"] == pytest.approx(result.metrics["pnl"])
@@ -56,7 +60,9 @@ def test_store_reads_incrementally_and_ignores_partial_lines(tmp_path):
     folder = tmp_path / "live1"
     folder.mkdir()
     path = folder / EVENTS_FILE
-    path.write_text('{"type": "start", "ts": 1, "capital": 100}\n{"type": "tick", "ts": 2, "equity": 1')  # tick half written
+    path.write_text(
+        '{"type": "start", "ts": 1, "capital": 100}\n{"type": "tick", "ts": 2, "equity": 1'
+    )  # tick half written
     store = RunStore(tmp_path)
     first = store.read_events("live1", 0)
     assert [e["type"] for e in first["events"]] == ["start"]

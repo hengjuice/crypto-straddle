@@ -28,4 +28,14 @@ def make_strategy(name: str) -> Strategy:
         raise ValueError(f"unknown strategy {name!r}; choose from {sorted(STRATEGIES)}") from None
 
 
-__all__ = ["STRATEGIES", "Context", "Decision", "Side", "SpotHistory", "StayFlat", "Strategy", "VolGap", "make_strategy"]
+__all__ = [
+    "STRATEGIES",
+    "Context",
+    "Decision",
+    "Side",
+    "SpotHistory",
+    "StayFlat",
+    "Strategy",
+    "VolGap",
+    "make_strategy",
+]

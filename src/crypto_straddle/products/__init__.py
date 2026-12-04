@@ -26,4 +26,12 @@ def make_product(name: str) -> Product:
         raise ValueError(f"unknown product {name!r}; choose from {sorted(PRODUCTS)}") from None
 
 
-__all__ = ["PRODUCTS", "LiquidityRules", "MarketView", "Product", "Straddle", "Strangle", "make_product"]
+__all__ = [
+    "PRODUCTS",
+    "LiquidityRules",
+    "MarketView",
+    "Product",
+    "Straddle",
+    "Strangle",
+    "make_product",
+]

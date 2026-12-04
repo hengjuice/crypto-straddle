@@ -21,6 +21,10 @@ class Straddle:
             puts = {o.strike: o for o in chain if not o.is_call}
             for strike in sorted(calls.keys() & puts.keys(), key=lambda k: abs(k - market.spot)):
                 call, put = calls[strike], puts[strike]
-                if self.rules.tradable(quotes.get(call.name)) and self.rules.tradable(quotes.get(put.name)):
-                    return Package(self.name, (Leg(call, quotes[call.name]), Leg(put, quotes[put.name])))
+                if self.rules.tradable(quotes.get(call.name)) and self.rules.tradable(
+                    quotes.get(put.name)
+                ):
+                    return Package(
+                        self.name, (Leg(call, quotes[call.name]), Leg(put, quotes[put.name]))
+                    )
         return None

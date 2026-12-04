@@ -23,7 +23,11 @@ def test_spread_with_a_short_leg_prices_and_sizes_correctly():
         "call-spread",
         (
             Leg(long_call, quote(long_call.name, 900, 950, size=4)),
-            Leg(short_call, replace(quote(short_call.name, 400, 420), bid_size=1, ask_size=10), ratio=-1),
+            Leg(
+                short_call,
+                replace(quote(short_call.name, 400, 420), bid_size=1, ask_size=10),
+                ratio=-1,
+            ),
         ),
     )
     assert spread.ask == 950 - 400  # buy the long leg at its ask, sell the short leg at its bid

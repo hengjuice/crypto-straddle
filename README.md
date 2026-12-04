@@ -1,195 +1,244 @@
-# crypto-straddle
+# Trading system
 
-**Record, backtest and paper-trade crypto option strangles and straddles using only public market data.**
+One Python project for running different crypto strategies on supported exchanges.
+It combines the Coinbase/NautilusTrader research project and the crypto-straddle
+options project, with one environment, dependency lockfile, strategy catalog and CLI.
 
-![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
-![uv](https://img.shields.io/badge/managed%20with-uv-DE5FE9)
-![Paper trading only](https://img.shields.io/badge/trading-paper%20only-2ea44f)
+This combined project now lives in the existing `crypto-straddle` repository, retaining
+its Git history. The Python distribution is named `trading-system` and its shared
+command is `trading`.
 
-No account, wallet or real orders: it reads public order books and simulates fills.
+## What works today
 
----
+| Strategy | Exchange | Instrument | Backtest | Live paper trading |
+|---|---|---|---|---|
+| `ema` | Coinbase | BTC-USD spot | Saved hourly candles | Not connected |
+| `vol-gap` | Derive | BTC option straddle/strangle | Saved snapshots | Yes |
+| `vol-gap` | Deribit | BTC/ETH linear USDC option packages | Saved snapshots | Yes |
+| `flat` | Derive | Option package baseline | Saved snapshots | Yes |
+| `flat` | Deribit | Linear USDC option package baseline | Saved snapshots | Yes |
 
-## The idea
+The dYdX engine binding passes offline import checks but has no configured feed or
+runnable strategy. Other exchanges need adapters and matching accounting.
+A run currently selects one strategy and one exchange. Simultaneous cross-exchange
+orders, shared portfolio risk and capital allocation are future work.
 
-A **strangle** (OTM call + OTM put) or **straddle** (call + put at one strike) pays off when the
-price makes a big move in either direction. Its price shows how big a move the market expects:
-the **implied volatility**.
+The two engines keep their own position and execution rules: NautilusTrader handles
+spot EMA research; the options engine handles multi-leg packages and its paper broker.
+Sharing a launcher does not make those accounting models interchangeable.
 
-The built-in `vol-gap` strategy compares that with how much the price is **actually** moving:
+## Setup
 
-| Realized vs implied vol | Options look... | Action |
-|---|---|---|
-| Realized ≫ implied | cheap | **Buy** the package |
-| Implied ≫ realized | expensive | **Sell** the package |
-| Close together | fairly priced | Stay **flat** |
+Use Python 3.13 and run these commands from the repository root (`crypto-straddle/`):
 
-## Quick start
-
-```bash
-uv sync                                                   # install (needs uv)
-uv run straddle list                                      # what's available
-
-uv run straddle record   --minutes 30                     # save live data
-uv run straddle backtest --data data/                     # test a strategy on it
-uv run straddle paper    --product straddle --minutes 60  # trade live, on paper
-uv run straddle dashboard                                 # watch it in the browser
+```powershell
+uv --cache-dir .uv-cache sync --locked
+uv --cache-dir .uv-cache run --locked trading list
+uv --cache-dir .uv-cache run --locked trading doctor
 ```
 
-Each run writes `report.json`, `equity.parquet`, `fills.parquet` and `events.jsonl` to `runs/`.
+No environment activation is needed. Keep the exact pinned NautilusTrader version
+when reproducing existing results. The doctor checks imports, not exchange access.
 
-## Dashboard
+## Run strategies
 
-`straddle dashboard` opens a local web page (http://127.0.0.1:8050) that lists every run
-in `runs/` and shows how it performed:
+Coinbase EMA, using the existing local dataset:
 
-![Dashboard showing a finished paper run](docs/dashboard.jpg)
-
-- **Runs list:** every paper run and backtest, with status (live, done, stopped) and PnL.
-- **KPI tiles:** equity, net PnL, fees, trades, position and max drawdown.
-- **Charts** with a shared crosshair: package bid/mid/ask with buy and sell fills, equity,
-  position, implied vs realized volatility, and spot.
-- **Tables:** current quotes for each leg, and the trade history.
-- **Live and replay:** live paper runs update every second. Finished runs and backtests
-  can be replayed at 1× to 300× speed, or scrubbed to any moment.
-
-It reads the `events.jsonl` file each run writes as it goes, so you can open it before,
-during or after a run. It binds to localhost only and needs no extra Python packages.
-
----
-
-## Architecture
-
-Each box is a folder in `src/crypto_straddle/`. Data flows left to right, and every
-folder depends only on the ones before it, so each part can be swapped on its own.
-
-```mermaid
-flowchart LR
-    subgraph IN["Market data"]
-        V["venues<br/><i>exchange adapters</i>"]
-        H[("recordings<br/><i>.jsonl files</i>")]
-    end
-
-    P["products<br/><i>which package</i>"]
-    D["data<br/><i>live feed, history</i>"]
-    E{{"engine<br/><i>event loop</i>"}}
-    S["strategies<br/><i>long, short, flat</i>"]
-    X["execution<br/><i>paper broker, fees</i>"]
-    R[("results<br/><i>report, events, fills</i>")]
-    UI["dashboard<br/><i>live and replay</i>"]
-
-    V --> D
-    H --> D
-    P --> D
-    D -- snapshots --> E
-    E <-->|"snapshot / decision"| S
-    E <-->|"order / fill"| X
-    E --> R
-    R --> UI
+```powershell
+uv --cache-dir .uv-cache run --locked trading backtest --strategy ema --venue coinbase --dataset data/coinbase/btc-usd-2025-01-1h --output reports/ema-january
 ```
 
-`core` (instruments, quotes, packages, snapshots) is the shared language between all of
-them, and `apps` + `cli.py` wire them into the commands.
+If the dataset is missing, download it first:
 
-## Workflow
-
-The same engine runs backtests and live paper trading. A paper run saves every snapshot it
-sees, so you can replay it in a backtest later and get the identical result.
-
-```mermaid
-flowchart LR
-    V["Venue<br/><i>live order book</i>"] --> F["Live feed<br/><i>product picks the package</i>"]
-    F -- "record / paper" --> REC[("snapshots.jsonl")]
-    F -- "paper: live" --> LOOP
-    REC -- "backtest: replay" --> LOOP
-
-    subgraph LOOP["Engine loop"]
-        direction TB
-        E1["Step 1: fill the last decision<br/>at this snapshot's prices"] --> E2["Step 2: value<br/>the position"] --> E3["Step 3: strategy<br/>decides"]
-    end
-
-    LOOP --> OUT[("report.json<br/>events.jsonl<br/>fills.parquet")]
-    OUT --> UI["Dashboard"]
+```powershell
+uv --cache-dir .uv-cache run --locked trading download --venue coinbase
 ```
 
-| Command | Data comes from | Runs the engine? |
-|---|---|---|
-| `straddle record` | live venue → saved to disk | no |
-| `straddle paper` | live venue → saved to disk **and** traded | yes |
-| `straddle backtest` | saved recordings, replayed in time order | yes |
-| `straddle dashboard` | the `runs/` folder | no, it only displays results |
+Options backtest using the bundled small fixture (an offline pipeline check):
 
-A decision is always filled on the **next** snapshot, so a strategy can never trade on prices
-it had no time to react to.
-
----
-
-## Project layout
-
-```
-src/crypto_straddle/
-├── core/          shared types: Option, Quote, Package, Snapshot
-├── venues/        exchange adapters
-│   ├── interface.py     what a venue must provide
-│   └── derive/          Derive: HTTP client, parsing, fees
-├── products/      which package to trade
-│   ├── interface.py     what a product must provide
-│   └── library/         strangle.py · straddle.py
-├── strategies/    whether to be long, short or flat
-│   ├── interface.py     what a strategy must provide
-│   ├── signals/         building blocks, e.g. realized volatility
-│   └── library/         vol_gap.py · flat.py
-├── data/          live feed, recordings, historical sources
-├── execution/     paper broker and fee models
-├── engine/        event loop, event log, results, metrics
-├── apps/          record · backtest · paper workflows
-├── dashboard/     local web UI: server, run store, static page
-└── cli.py
+```powershell
+uv --cache-dir .uv-cache run --locked trading backtest --strategy vol-gap --venue derive --data tests/options/fixtures/derive_btc_strangle_sample.jsonl --output runs/options-smoke
 ```
 
-The pluggable folders share one pattern: **`interface.py`** defines the contract,
-**`library/`** (or one folder per venue) holds the implementations, and **`__init__.py`**
-registers them by name for the CLI.
+Record fresh Derive data and replay it with different strategies:
 
-## Extending
-
-| To add... | Create | Then register in |
-|---|---|---|
-| A venue (e.g. Deribit) | `venues/deribit/` implementing `spot`, `options`, `option_quotes`, `costs` | `venues/__init__.py` (`VENUES`, `COSTS`) |
-| A package shape (e.g. call spread) | `products/library/call_spread.py` returning legs with ratios (negative = sold) | `products/__init__.py` |
-| A strategy | `strategies/library/my_strategy.py` with `decide(snapshot, context)` | `strategies/__init__.py` |
-| A reusable signal | `strategies/signals/my_signal.py` | (import it from your strategy) |
-| A historical data source | a class in `data/historical.py` that yields `Snapshot`s in time order | (pass it to `apps.backtest`) |
-
-Pricing, sizing, fees, recording, backtesting and paper trading then work with it automatically.
-
----
-
-## Simulation rules
-
-- **Fills:** buys pay the ask, sells receive the bid, leg by leg. Positions are valued at their exit price.
-- **Fees:** each venue sets its own. Derive charges per leg `$0.50 + contracts × min(0.03% × spot, 12.5% × price)`.
-- **Size:** each fill is capped at the visible size of the thinnest leg. The final close is never capped.
-- **Rebalancing:** same-side resizes under 20% are skipped, to save costs.
-- **Strike changes:** if the product switches to a new package, the old one is closed at its last quotes.
-
-## Limitations
-
-- Paper trading at displayed top of book only. No queue position or market impact.
-- Positions are not delta-hedged, so results include price direction as well as volatility.
-- On Derive, fees and spreads currently outweigh short-horizon edges. Check `runs/` before drawing conclusions.
-
-## Roadmap
-
-- [ ] Delta-hedge with the perpetual
-- [ ] Deribit adapter
-- [ ] Walk-forward evaluation on longer recordings
-- [ ] Better volatility forecasts (EWMA, HAR)
-
-## Development
-
-```bash
-uv run pytest -q          # tests mirror the src/ layout
+```powershell
+uv --cache-dir .uv-cache run --locked trading record --venue derive --minutes 30 --out data/derive/session.jsonl
+uv --cache-dir .uv-cache run --locked trading backtest --strategy vol-gap --venue derive --data data/derive/session.jsonl --output runs/vol-gap-session
+uv --cache-dir .uv-cache run --locked trading backtest --strategy flat --venue derive --data data/derive/session.jsonl --output runs/flat-session
 ```
 
-Set `DERIVE_API_URL` to point at a different Derive API host.
+Paper-trade options using live public quotes:
+
+```powershell
+uv --cache-dir .uv-cache run --locked trading paper --strategy vol-gap --venue derive --product straddle --minutes 60
+uv --cache-dir .uv-cache run --locked trading dashboard
+```
+
+The existing dashboard displays **options runs only**, including replay. EMA reports
+remain CSV plus `summary.json` in `reports/`. Options results are `report.json`,
+Parquet and `events.jsonl` in `runs/`. `--output` selects an output folder for both
+backtest engines (`--out` remains an options alias). Use a different folder for each
+run. EMA defaults to a timestamped folder; the options engine retains its timestamped
+run naming.
+
+### Deribit
+
+Deribit uses public REST for instrument metadata and the USDC index, and persistent
+WebSocket ticker subscriptions for live quotes. No account or API keys are required.
+The connector supports **BTC and ETH linear USDC-settled options**, with prices,
+capital, fees and PnL in **USDC**. It excludes inverse BTC/ETH-settled contracts rather
+than treating them as dollar contracts. Amounts are underlying coin units, and venue
+IV percentages are converted to annualized decimal values for `vol-gap`.
+
+```powershell
+uv --cache-dir .uv-cache sync --locked
+uv --cache-dir .uv-cache run --locked trading paper --strategy vol-gap --venue deribit --underlying BTC --product straddle --minutes 60 --output runs/deribit-btc-paper
+uv --cache-dir .uv-cache run --locked trading backtest --strategy vol-gap --venue deribit --data runs/deribit-btc-paper/snapshots.jsonl --output runs/deribit-btc-replay
+```
+
+For recording without a strategy:
+
+```powershell
+uv --cache-dir .uv-cache run --locked trading record --venue deribit --underlying BTC --product straddle --minutes 30 --out data/deribit/btc-session.jsonl
+```
+
+Change `--underlying BTC` to `--underlying ETH` for ETH options. `--product strangle`
+selects OTM legs instead of an ATM straddle. The strategy needs at least 30 snapshots
+to estimate realized volatility and may remain flat if filters or signal thresholds
+are not met. Recording a small sample does not establish profitability.
+
+The standard taker fee is modeled per leg as
+`abs(base_units) * min(0.0003 * index, 0.125 * option_price)`.
+There is no fixed order charge; VIP tiers and maker rebates are not modeled. Reports
+label the settlement and quote currency as USDC; dashboard dollar signs are generic
+display formatting, not a USDC-to-USD conversion.
+
+Tickers older than 15 seconds, future-dated tickers and closed books are excluded.
+Initial collection is bounded; missing or thin quotes can skip a snapshot or move
+selection to another expiry. A failed socket is cleared and the next poll reconnects.
+The CLI closes both HTTP and WebSocket connections on exit. Programmatic callers
+should call `feed.close()` or `venue.close()` in a `finally` block.
+
+To use testnet, set **both** `DERIBIT_API_URL` to
+`https://test.deribit.com/api/v2/public` and `DERIBIT_WS_URL` to
+`wss://test.deribit.com/ws/api/v2` before starting the command. Production public data
+is the default. Testnet liquidity does not represent production liquidity.
+
+The existing paper broker still uses simplified short collateral, fractional base
+units without exchange lot rounding, last-known quotes when rolling, and an uncapped
+final close. It does not reproduce Deribit portfolio margin, liquidations, expiry
+delivery or queue position. These are paper simulations, with no exchange order API.
+
+References: [instrument metadata](https://docs.deribit.com/api-reference/market-data/public-get_instruments),
+[ticker subscriptions](https://docs.deribit.com/subscriptions/market-data/tickerinstrument_nameinterval),
+and [standard fees](https://support.deribit.com/hc/en-us/articles/25944746248989-Fees).
+
+Engine-specific help and parameters remain available:
+
+```powershell
+uv --cache-dir .uv-cache run --locked trading backtest --strategy ema --venue coinbase --help
+uv --cache-dir .uv-cache run --locked trading paper --strategy vol-gap --venue derive --help
+```
+
+Unsupported strategy/exchange/mode combinations fail before running. For options
+backtests, `--venue` must match the recorded data. Each recording set must contain
+one venue, underlying and product kind; mixing them is rejected.
+
+## Folder structure
+
+```text
+crypto-straddle/
+  pyproject.toml                 One dependency list and all commands
+  uv.lock                        Reproducible environment
+  src/
+    trading_system/
+      cli.py                     Shared launcher
+      catalog.py                 Supported strategy/exchange/mode combinations
+      strategies/ema.py          Spot EMA strategy
+      data/coinbase.py           Historical candles and Nautilus catalog
+      runners/                   Nautilus backtests and reports
+      doctor.py                  Offline engine checks
+    crypto_straddle/             Integrated options engine
+      core/                      Instruments, quotes, packages and snapshots
+      venues/                    Derive and Deribit connectors and fee models
+      products/                  Straddle/strangle selection
+      strategies/
+        interface.py             Decision contract
+        signals/                 Reusable volatility calculations
+        library/                 Vol-gap, flat and future strategies
+      data/                      Live feeds, recording and replay
+      execution/                 Paper fills, sizing and fees
+      engine/                    Event loop, accounting and metrics
+      apps/                      Record, backtest and paper workflows
+      dashboard/                 Options dashboard and static assets
+  tests/
+    test_cli.py                  Shared routing and engine integration
+    test_historical.py           Coinbase research tests
+    test_installation.py         Nautilus checks
+    options/                     Complete imported options test suite
+  docs/
+    options.md                   Detailed options guide
+    spot.md                      Detailed Coinbase simulation assumptions
+  data/                          Local datasets, ignored by Git
+  reports/                       Spot reports, ignored by Git
+  runs/                          Options reports, ignored by Git
+```
+
+`crypto_straddle` remains a Python package name inside this project so its imports,
+recordings and engine code continue to work. It no longer needs its own installation.
+This repository is the canonical combined project; make future changes here. Existing
+options recordings and runs remain in `data/` and `runs/`. Coinbase datasets from the
+earlier local project can be used with
+`--dataset ../trading-system/data/coinbase/btc-usd-2025-01-1h`, and its reports remain
+in `../trading-system/reports/`. No local datasets or run results were moved or overwritten.
+
+## Add a strategy
+
+**Options:** add `src/crypto_straddle/strategies/library/my_strategy.py` implementing
+`name` and `decide(snapshot, context)`. Register its factory in
+`crypto_straddle/strategies/__init__.py`. The shared catalog automatically includes
+registered options strategies. They can then run with `--strategy my-strategy` in
+both backtest and paper modes. The interface currently targets a side and size for
+one selected package; independent leg management needs an engine extension.
+
+**Spot or futures:** add a Nautilus strategy under `trading_system/strategies/`,
+a matching runner under `runners/`, a catalog entry in `catalog.py`, and its dispatch
+in `cli.py`. The current EMA runner is Coinbase-specific; a catalog entry alone
+does not port it to a different instrument or exchange.
+
+## Add an exchange
+
+For options, implement the venue interface under `crypto_straddle/venues/<exchange>/`
+and register its connector and fees in `venues/__init__.py`. Validate quote currency,
+contract multipliers, settlement and margin against the broker model before enabling
+it in the registry. The catalog uses registered options venues automatically, so only
+register combinations that the broker can model correctly.
+
+For Nautilus strategies, configure the venue data/execution adapter and instrument
+in a runner, then expose only supported combinations in the shared catalog. Importing
+an adapter does not mean a live connection is configured.
+
+Rust or Go connectors can be separate processes which publish normalized market data.
+A Python adapter must consume that stream and map instrument units and timestamps to
+the relevant engine. There is no Rust/Go connector or message bus in this merge.
+
+## Verification
+
+```powershell
+uv --cache-dir .uv-cache run --locked pytest --basetemp .pytest-tmp/local
+uv --cache-dir .uv-cache run --locked ruff check .
+uv --cache-dir .uv-cache run --locked ruff format --check .
+```
+
+Tests cover both engines, next-snapshot/next-quote execution, fees, accounting,
+recording replay, dashboard endpoints and shared CLI routing. Network market data
+is mocked; dashboard tests start a temporary localhost server. The imported options
+code keeps its existing long lines exempt from the line-length rule.
+
+The older commands (`straddle`, `trading-historical`, `trading-download`,
+`trading-backtest`, `trading-doctor`) still work in this environment.
+
+See [the options guide](docs/options.md) and [the spot guide](docs/spot.md) for the
+existing strategy logic and simulation assumptions. Recorded option packages are
+not delta-hedged; candle backtests use modeled quotes rather than historical books.

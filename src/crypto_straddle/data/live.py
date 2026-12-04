@@ -48,11 +48,29 @@ class LiveFeed:
             self._options = self.venue.options(self.underlying)
             self._loaded_at = now
         spot = self.venue.spot(self.underlying)
-        market = MarketView(self.underlying, spot, now, self._options, lambda e: self.venue.option_quotes(self.underlying, e))
+        market = MarketView(
+            self.underlying,
+            spot,
+            now,
+            self._options,
+            lambda e: self.venue.option_quotes(self.underlying, e),
+        )
         package = self.product.select(market)
         if package is None:
             return None
-        return Snapshot(ts=self.clock(), venue=self.venue.name, underlying=self.underlying, spot=spot, package=package)
+        return Snapshot(
+            ts=self.clock(),
+            venue=self.venue.name,
+            underlying=self.underlying,
+            spot=spot,
+            package=package,
+        )
+
+    def close(self) -> None:
+        """Release persistent venue connections when supported by the adapter."""
+        close = getattr(self.venue, "close", None)
+        if close is not None:
+            close()
 
 
 @dataclass

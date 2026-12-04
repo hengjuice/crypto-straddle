@@ -23,7 +23,9 @@ def context(history: SpotHistory) -> Context:
 def test_realized_vol_uses_real_elapsed_time():
     expected = math.sqrt(0.001**2 * SECONDS_PER_YEAR)
     assert history_with_vol(0.001, 1.0).realized_vol(3600) == pytest.approx(expected)
-    assert history_with_vol(0.001, 4.0).realized_vol(3600) == pytest.approx(expected / 2)  # same moves, 4x the time
+    assert history_with_vol(0.001, 4.0).realized_vol(3600) == pytest.approx(
+        expected / 2
+    )  # same moves, 4x the time
 
 
 def test_realized_vol_needs_enough_points_and_ignores_out_of_order():
@@ -38,15 +40,21 @@ def test_vol_gap_goes_long_when_realized_beats_implied_and_holds_until_gap_close
     strat = VolGap(min_points=10, entry=0.2, min_hours_to_expiry=0)
     hot = context(history_with_vol(0.00015, 1.0))  # ~84% annualized
     assert strat.decide(snapshot(100, package=strangle(iv=0.5)), hot).side is Side.LONG
-    assert strat.decide(snapshot(101, package=strangle(iv=0.8)), hot).side is Side.LONG  # gap shrank, still positive
-    assert strat.decide(snapshot(102, package=strangle(iv=1.0)), hot).side is Side.FLAT  # gap closed
+    assert (
+        strat.decide(snapshot(101, package=strangle(iv=0.8)), hot).side is Side.LONG
+    )  # gap shrank, still positive
+    assert (
+        strat.decide(snapshot(102, package=strangle(iv=1.0)), hot).side is Side.FLAT
+    )  # gap closed
 
 
 def test_vol_gap_goes_short_when_implied_is_rich_and_respects_filters():
     calm = context(history_with_vol(0.00002, 1.0))  # ~11% annualized
     make = lambda: VolGap(min_points=10, min_hours_to_expiry=0)  # noqa: E731
     assert make().decide(snapshot(100, package=strangle(iv=0.6)), calm).side is Side.SHORT
-    assert make().decide(snapshot(100, package=strangle(call_bid=100, iv=0.6)), calm).side is Side.FLAT  # too wide
+    assert (
+        make().decide(snapshot(100, package=strangle(call_bid=100, iv=0.6)), calm).side is Side.FLAT
+    )  # too wide
     assert make().decide(snapshot(100, package=strangle(iv=None)), calm).side is Side.FLAT  # no IV
 
 

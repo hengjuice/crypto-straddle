@@ -49,9 +49,19 @@ class DeriveVenue:
         while True:
             result = self.client.call(
                 "get_all_instruments",
-                {"currency": underlying, "instrument_type": "option", "expired": False, "page": page, "page_size": self.page_size},
+                {
+                    "currency": underlying,
+                    "instrument_type": "option",
+                    "expired": False,
+                    "page": page,
+                    "page_size": self.page_size,
+                },
             )
-            found.extend(opt for raw in result.get("instruments", []) if (opt := parse_option(raw)) is not None)
+            found.extend(
+                opt
+                for raw in result.get("instruments", [])
+                if (opt := parse_option(raw)) is not None
+            )
             pages = int((result.get("pagination") or {}).get("num_pages") or 1)
             if page >= pages:
                 return found
@@ -60,7 +70,11 @@ class DeriveVenue:
     def option_quotes(self, underlying: str, expiry: int) -> dict[str, Quote]:
         result = self.client.call(
             "get_tickers",
-            {"currency": underlying, "instrument_type": "option", "expiry_date": expiry_label(expiry)},
+            {
+                "currency": underlying,
+                "instrument_type": "option",
+                "expiry_date": expiry_label(expiry),
+            },
         )
         tickers = result.get("tickers", {}) if isinstance(result, dict) else {}
         return {name: parse_ticker(name, raw) for name, raw in tickers.items()}

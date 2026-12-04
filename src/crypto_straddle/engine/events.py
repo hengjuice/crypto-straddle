@@ -41,7 +41,12 @@ class EventLog:
     def __enter__(self) -> EventLog:
         return self
 
-    def __exit__(self, exc_type: type[BaseException] | None, exc: BaseException | None, tb: TracebackType | None) -> None:
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
         self.close()
 
 
@@ -55,7 +60,9 @@ def _clean(value: float | None) -> float | None:
     return value if value is not None and math.isfinite(value) else None
 
 
-def tick_event(snap: Snapshot, *, position: float, equity: float, decision: Any, realized_vol: float | None) -> dict[str, Any]:
+def tick_event(
+    snap: Snapshot, *, position: float, equity: float, decision: Any, realized_vol: float | None
+) -> dict[str, Any]:
     package = snap.package
     return {
         "type": "tick",
@@ -70,7 +77,10 @@ def tick_event(snap: Snapshot, *, position: float, equity: float, decision: Any,
         "hours_to_expiry": snap.hours_to_expiry,
         "position": position,
         "equity": equity,
-        "decision": {"side": getattr(decision.side, "value", str(decision.side)), "size": decision.size},
+        "decision": {
+            "side": getattr(decision.side, "value", str(decision.side)),
+            "size": decision.size,
+        },
         "legs": [
             {
                 "name": leg.instrument.name,

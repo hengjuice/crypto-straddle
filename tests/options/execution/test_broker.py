@@ -53,7 +53,9 @@ def test_equity_never_values_a_position_with_another_package():
     broker = PaperBroker(FREE)
     old = strangle()
     broker.rebalance(snapshot(1.0, package=old), Decision(Side.LONG, 0.1))
-    other = snapshot(2.0, package=strangle(62_000, 58_000, call_bid=1, call_ask=2, put_bid=1, put_ask=2))
+    other = snapshot(
+        2.0, package=strangle(62_000, 58_000, call_bid=1, call_ask=2, put_bid=1, put_ask=2)
+    )
     assert broker.equity(other) == pytest.approx(broker.cash + broker.position * old.bid)
 
 

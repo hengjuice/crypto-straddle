@@ -30,7 +30,10 @@ def test_strangle_picks_nearest_otm_call_and_put():
 def test_strangle_walks_outward_past_illiquid_strikes():
     expiry = int(NOW + DAY)
     opts = chain(expiry)
-    thin = {f"{expiry}-61000-C": quote("x", 100, 105, size=0.0), f"{expiry}-59000-P": quote("y", 10, 100)}  # no size; 164% wide
+    thin = {
+        f"{expiry}-61000-C": quote("x", 100, 105, size=0.0),
+        f"{expiry}-59000-P": quote("y", 10, 100),
+    }  # no size; 164% wide
     p = Strangle().select(market(opts, lambda e: liquid(opts, **thin)))
     assert [leg.instrument.strike for leg in p.legs] == [62_000, 58_000]
 

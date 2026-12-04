@@ -33,7 +33,9 @@ def test_decisions_fill_on_the_next_snapshot_and_run_ends_flat():
 
 
 def test_final_equity_equals_the_cash_flows_of_every_fill():
-    snaps = [snapshot(float(t), package=strangle(call_bid=500 + t, call_ask=520 + t)) for t in range(6)]
+    snaps = [
+        snapshot(float(t), package=strangle(call_bid=500 + t, call_ask=520 + t)) for t in range(6)
+    ]
     sides = [Side.LONG, Side.LONG, Side.SHORT, Side.SHORT, Side.FLAT, Side.FLAT]
     result = run(snaps, Scripted(sides), BrokerConfig(rebalance_band=0.0))
     cash = 10_000 - sum(f.contracts * f.price + f.fees for f in result.fills)
@@ -73,22 +75,36 @@ def test_paper_trade_records_what_it_trades_and_replays_identically(tmp_path, mo
         return clock.now
 
     feed = LiveFeed(FakeVenue(), Strangle(), clock=advancing_clock)
-    result, stats = paper_trade(feed, Scripted([Side.LONG] * 100), minutes=0.1, out_dir=tmp_path, config=BrokerConfig(costs=NoCosts()))
+    result, stats = paper_trade(
+        feed,
+        Scripted([Side.LONG] * 100),
+        minutes=0.1,
+        out_dir=tmp_path,
+        config=BrokerConfig(costs=NoCosts()),
+    )
     assert result is not None and not stats.stopped_early
-    replay = backtest(RecordingSource([tmp_path / "snapshots.jsonl"]), Scripted([Side.LONG] * 100), BrokerConfig(costs=NoCosts()))
+    replay = backtest(
+        RecordingSource([tmp_path / "snapshots.jsonl"]),
+        Scripted([Side.LONG] * 100),
+        BrokerConfig(costs=NoCosts()),
+    )
     assert replay.equity == pytest.approx(result.equity)
     assert json.loads((tmp_path / "report.json").read_text())["product"] == "strangle"
 
 
 def test_backtest_cli_on_real_recorded_data(tmp_path, capsys):
     out = tmp_path / "bt"
-    assert main(["backtest", "--data", str(SAMPLE), "--strategy", "vol-gap", "--out", str(out)]) == 0
+    assert (
+        main(["backtest", "--data", str(SAMPLE), "--strategy", "vol-gap", "--out", str(out)]) == 0
+    )
     report = json.loads((out / "report.json").read_text())
     fills = pd.read_parquet(out / "fills.parquet")
     equity = pd.read_parquet(out / "equity.parquet")
     assert report["snapshots"] == len(equity) > 100
     assert equity["position"].iloc[-1] == 0.0
-    assert report["metrics"]["final_equity"] == pytest.approx(10_000 - (fills["contracts"] * fills["price"] + fills["fees"]).sum())
+    assert report["metrics"]["final_equity"] == pytest.approx(
+        10_000 - (fills["contracts"] * fills["price"] + fills["fees"]).sum()
+    )
     assert "vol-gap" in capsys.readouterr().out
 
 

@@ -31,7 +31,12 @@ class Option(Instrument):
         return self.right == "C"
 
     def to_record(self) -> dict[str, Any]:
-        return {**Instrument.to_record(self), "expiry": self.expiry, "strike": self.strike, "right": self.right}
+        return {
+            **Instrument.to_record(self),
+            "expiry": self.expiry,
+            "strike": self.strike,
+            "right": self.right,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,7 +52,13 @@ INSTRUMENT_TYPES: dict[str, type[Instrument]] = {"option": Option, "perpetual": 
 def instrument_from_record(record: dict[str, Any]) -> Instrument:
     kind = record.get("type")
     if kind == "option":
-        return Option(record["name"], record["underlying"], int(record["expiry"]), float(record["strike"]), record["right"])
+        return Option(
+            record["name"],
+            record["underlying"],
+            int(record["expiry"]),
+            float(record["strike"]),
+            record["right"],
+        )
     if kind == "perpetual":
         return Perpetual(record["name"], record["underlying"])
     raise ValueError(f"unknown instrument type {kind!r}")

@@ -50,7 +50,12 @@ class RecordingSource:
     def __iter__(self) -> Iterator[Snapshot]:
         streams = [read_recording(path) for path in self.files()]
         last_ts = float("-inf")
+        identity = None
         for snap in heapq.merge(*streams, key=lambda s: s.ts):
+            current = (snap.venue, snap.underlying, snap.package.kind)
+            if identity is not None and current != identity:
+                raise ValueError("one backtest must use one venue, underlying and product kind")
+            identity = current
             if snap.ts <= last_ts:  # overlapping recordings: keep the first copy of each moment
                 continue
             if self.start is not None and snap.ts < self.start:

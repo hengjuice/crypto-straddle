@@ -10,6 +10,7 @@ from crypto_straddle.data import LiveFeed, RecordingWriter, StreamStats, stream
 from crypto_straddle.engine import EVENTS_FILE, EventLog, RunResult, run
 from crypto_straddle.execution import BrokerConfig
 from crypto_straddle.strategies import Strategy
+from crypto_straddle.venues import accounting_for
 
 
 def paper_trade(
@@ -29,7 +30,10 @@ def paper_trade(
     """
     config = replace(config or BrokerConfig(), costs=feed.venue.costs())
     stats = StreamStats()
-    with RecordingWriter(out_dir / "snapshots.jsonl") as recorder, EventLog(out_dir / EVENTS_FILE) as events:
+    with (
+        RecordingWriter(out_dir / "snapshots.jsonl") as recorder,
+        EventLog(out_dir / EVENTS_FILE) as events,
+    ):
         events.emit(
             {
                 "type": "start",
@@ -43,12 +47,27 @@ def paper_trade(
                 "planned_seconds": minutes * 60,
             }
         )
-        snapshots = stream(feed, seconds=minutes * 60, interval=interval, recorder=recorder, stats=stats)
+        snapshots = stream(
+            feed, seconds=minutes * 60, interval=interval, recorder=recorder, stats=stats
+        )
         try:
             result = run(snapshots, strategy, config, events=events)
         except ValueError:
-            events.emit({"type": "end", "ts": time.time(), "error": f"no snapshots collected ({stats.last_error})"})
+            events.emit(
+                {
+                    "type": "end",
+                    "ts": time.time(),
+                    "error": f"no snapshots collected ({stats.last_error})",
+                }
+            )
             return None, stats
-    result.extra.update(mode="paper", venue=feed.venue.name, underlying=feed.underlying, product=feed.product.name, feed=asdict(stats))
+    result.extra.update(
+        mode="paper",
+        venue=feed.venue.name,
+        underlying=feed.underlying,
+        product=feed.product.name,
+        feed=asdict(stats),
+    )
+    result.extra.update(accounting_for(feed.venue.name))
     result.save(out_dir)
     return result, stats

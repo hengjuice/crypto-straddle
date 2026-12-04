@@ -33,7 +33,9 @@ def sharpe(times: Sequence[float], equity: Sequence[float]) -> float | None:
     return mean / math.sqrt(var) * math.sqrt(steps_per_year)
 
 
-def summarize(times: Sequence[float], equity: Sequence[float], capital: float) -> dict[str, float | None]:
+def summarize(
+    times: Sequence[float], equity: Sequence[float], capital: float
+) -> dict[str, float | None]:
     final = equity[-1] if equity else capital
     return {
         "start_equity": capital,

@@ -31,7 +31,9 @@ class DeriveClient:
         transport: httpx.BaseTransport | None = None,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
-        self._http = httpx.Client(base_url=base_url.rstrip("/") + "/", timeout=timeout, transport=transport)
+        self._http = httpx.Client(
+            base_url=base_url.rstrip("/") + "/", timeout=timeout, transport=transport
+        )
         self._attempts = max(1, attempts)
         self._backoff = backoff
         self._sleep = sleep

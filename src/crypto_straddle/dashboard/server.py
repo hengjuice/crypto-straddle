@@ -61,7 +61,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return
         body = path.read_bytes()
         self.send_response(HTTPStatus.OK)
-        self.send_header("Content-Type", (mimetypes.guess_type(path.name)[0] or "application/octet-stream") + "; charset=utf-8")
+        self.send_header(
+            "Content-Type",
+            (mimetypes.guess_type(path.name)[0] or "application/octet-stream") + "; charset=utf-8",
+        )
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-cache")
         self.end_headers()
@@ -85,7 +88,9 @@ def make_server(runs_dir: Path, host: str = "127.0.0.1", port: int = 8050) -> Th
     return ThreadingHTTPServer((host, port), partial(DashboardHandler, store=store))
 
 
-def serve(runs_dir: Path, host: str = "127.0.0.1", port: int = 8050, open_browser: bool = True) -> None:
+def serve(
+    runs_dir: Path, host: str = "127.0.0.1", port: int = 8050, open_browser: bool = True
+) -> None:
     server = make_server(runs_dir, host, port)
     url = f"http://{host}:{server.server_address[1]}/"
     print(f"dashboard: {url}  (watching {runs_dir.resolve()}; Ctrl+C to stop)")

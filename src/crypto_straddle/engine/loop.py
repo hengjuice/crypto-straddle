@@ -50,7 +50,11 @@ def run(
                 events.emit(fill_event(fill))
             reported_fills = len(broker.fills)
             rv = context.spot_history.realized_vol(REALIZED_VOL_WINDOW)
-            events.emit(tick_event(snap, position=broker.position, equity=equity, decision=pending, realized_vol=rv))
+            events.emit(
+                tick_event(
+                    snap, position=broker.position, equity=equity, decision=pending, realized_vol=rv
+                )
+            )
     if last is None:
         raise ValueError("no snapshots to run on")
     broker.close_all(last)
@@ -63,5 +67,14 @@ def run(
     if events is not None:
         for fill in broker.fills[reported_fills:]:
             events.emit(fill_event(fill))
-        events.emit({"type": "end", "ts": last.ts, "equity": broker.cash, "metrics": result.metrics, "fees_paid": broker.fees_paid, "trades": len(broker.fills)})
+        events.emit(
+            {
+                "type": "end",
+                "ts": last.ts,
+                "equity": broker.cash,
+                "metrics": result.metrics,
+                "fees_paid": broker.fees_paid,
+                "trades": len(broker.fills),
+            }
+        )
     return result

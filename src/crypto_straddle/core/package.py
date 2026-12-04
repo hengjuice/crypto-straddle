@@ -39,7 +39,10 @@ class Package:
 
     @property
     def id(self) -> str:
-        parts = [leg.instrument.name if leg.ratio == 1 else f"{leg.ratio:+g}x{leg.instrument.name}" for leg in self.legs]
+        parts = [
+            leg.instrument.name if leg.ratio == 1 else f"{leg.ratio:+g}x{leg.instrument.name}"
+            for leg in self.legs
+        ]
         return f"{self.kind}:{'|'.join(parts)}"
 
     def price(self, buying: bool) -> float:
@@ -73,7 +76,9 @@ class Package:
 
     @property
     def expiry(self) -> int | None:
-        expiries = [leg.instrument.expiry for leg in self.legs if isinstance(leg.instrument, Option)]
+        expiries = [
+            leg.instrument.expiry for leg in self.legs if isinstance(leg.instrument, Option)
+        ]
         return min(expiries) if expiries else None
 
     @property
@@ -94,13 +99,24 @@ class Package:
     def to_record(self) -> dict[str, Any]:
         return {
             "kind": self.kind,
-            "legs": [{"ratio": leg.ratio, "instrument": leg.instrument.to_record(), "quote": leg.quote.to_record()} for leg in self.legs],
+            "legs": [
+                {
+                    "ratio": leg.ratio,
+                    "instrument": leg.instrument.to_record(),
+                    "quote": leg.quote.to_record(),
+                }
+                for leg in self.legs
+            ],
         }
 
     @classmethod
     def from_record(cls, record: dict[str, Any]) -> Package:
         legs = tuple(
-            Leg(instrument_from_record(raw["instrument"]), Quote.from_record(raw["quote"]), float(raw["ratio"]))
+            Leg(
+                instrument_from_record(raw["instrument"]),
+                Quote.from_record(raw["quote"]),
+                float(raw["ratio"]),
+            )
             for raw in record["legs"]
         )
         return cls(record["kind"], legs)

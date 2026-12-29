@@ -8,9 +8,9 @@ from pathlib import Path
 
 from crypto_straddle.data import LiveFeed, RecordingWriter, StreamStats, stream
 from crypto_straddle.engine import EVENTS_FILE, EventLog, RunResult, run
-from crypto_straddle.execution import BrokerConfig
+from crypto_straddle.execution import BrokerConfig, HedgeConfig
 from crypto_straddle.strategies import Strategy
-from crypto_straddle.venues import accounting_for
+from crypto_straddle.venues import accounting_for, perp_costs_for
 
 
 def paper_trade(
@@ -21,14 +21,21 @@ def paper_trade(
     out_dir: Path,
     interval: float = 1.0,
     config: BrokerConfig | None = None,
+    hedge: HedgeConfig | None = None,
 ) -> tuple[RunResult | None, StreamStats]:
     """Trade live for ``minutes``.
 
     While running, ``out_dir`` receives ``snapshots.jsonl`` (replayable with the backtester)
     and ``events.jsonl`` (followed live by the dashboard). Returns ``(None, stats)`` if no
-    snapshot was collected at all.
+    snapshot was collected at all. ``hedge`` turns on the paper delta hedge and needs a feed
+    created with ``include_perpetual=True``.
     """
     config = replace(config or BrokerConfig(), costs=feed.venue.costs())
+    if hedge is not None:
+        if not feed.include_perpetual:
+            raise ValueError("delta hedging needs a feed with include_perpetual=True")
+        if hedge.costs is None:
+            hedge = replace(hedge, costs=perp_costs_for(feed.venue.name))
     stats = StreamStats()
     with (
         RecordingWriter(out_dir / "snapshots.jsonl") as recorder,
@@ -45,13 +52,14 @@ def paper_trade(
                 "product": feed.product.name,
                 "capital": config.capital,
                 "planned_seconds": minutes * 60,
+                **({"delta_hedge": True} if hedge is not None else {}),
             }
         )
         snapshots = stream(
             feed, seconds=minutes * 60, interval=interval, recorder=recorder, stats=stats
         )
         try:
-            result = run(snapshots, strategy, config, events=events)
+            result = run(snapshots, strategy, config, events=events, hedge=hedge)
         except ValueError:
             events.emit(
                 {

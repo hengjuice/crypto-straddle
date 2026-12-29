@@ -103,6 +103,11 @@ For recording without a strategy:
 uv --cache-dir .uv-cache run --locked trading record --venue deribit --underlying BTC --product straddle --minutes 30 --out data/deribit/btc-session.jsonl
 ```
 
+Add `--delta-hedge` to a backtest or paper run to offset the options' delta with a
+simulated perpetual; see [delta hedging](docs/options.md#delta-hedging) for the rule,
+costs and assumptions. It is off by default and sends no orders. Recordings need `--perp`
+to include the perpetual's quotes and funding (hedged paper runs save them already).
+
 Change `--underlying BTC` to `--underlying ETH` for ETH options. `--product strangle`
 selects OTM legs instead of an ATM straddle. The strategy needs at least 30 snapshots
 to estimate realized volatility and may remain flat if filters or signal thresholds
@@ -168,7 +173,7 @@ crypto-straddle/
         signals/                 Reusable volatility calculations
         library/                 Vol-gap, flat and future strategies
       data/                      Live feeds, recording and replay
-      execution/                 Paper fills, sizing and fees
+      execution/                 Paper fills, sizing, fees and delta hedge
       engine/                    Event loop, accounting and metrics
       apps/                      Record, backtest and paper workflows
       dashboard/                 Options dashboard and static assets
@@ -240,5 +245,5 @@ The older commands (`straddle`, `trading-historical`, `trading-download`,
 `trading-backtest`, `trading-doctor`) still work in this environment.
 
 See [the options guide](docs/options.md) and [the spot guide](docs/spot.md) for the
-existing strategy logic and simulation assumptions. Recorded option packages are
-not delta-hedged; candle backtests use modeled quotes rather than historical books.
+existing strategy logic and simulation assumptions. Option packages are
+not delta-hedged unless `--delta-hedge` is set; candle backtests use modeled quotes rather than historical books.

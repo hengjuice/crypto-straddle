@@ -26,3 +26,16 @@ class ProportionalCosts:
 
     def leg_fee(self, units: float, price: float, spot: float) -> float:
         return abs(units) * abs(price) * self.rate
+
+
+@dataclass(frozen=True, slots=True)
+class PerpFees:
+    """Taker fee for a linear perpetual: ``base_fee`` per order plus ``taker_rate`` of notional."""
+
+    taker_rate: float = 0.0005
+    base_fee: float = 0.0
+
+    def leg_fee(self, units: float, price: float, spot: float) -> float:
+        if units == 0:
+            return 0.0
+        return self.base_fee + abs(units) * abs(price) * self.taker_rate

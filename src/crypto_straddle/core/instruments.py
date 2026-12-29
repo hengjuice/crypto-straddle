@@ -41,7 +41,7 @@ class Option(Instrument):
 
 @dataclass(frozen=True, slots=True)
 class Perpetual(Instrument):
-    """Perpetual future, e.g. for delta hedging. Not traded by any product yet."""
+    """Perpetual future. Hedges use :class:`~crypto_straddle.core.PerpQuote`; no product trades it."""
 
     type = "perpetual"
 

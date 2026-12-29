@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from crypto_straddle.core import Option, Quote
+from crypto_straddle.core import Option, PerpQuote, Quote
 from crypto_straddle.core.quotes import optional_float
 from crypto_straddle.venues.deribit.client import DeribitClient, DeribitError, TickerStream
 
@@ -66,9 +66,17 @@ class DeribitFees:
 class DeribitVenue:
     name = "deribit"
 
-    def __init__(self, client: DeribitClient | None = None, tickers: TickerStream | None = None):
+    def __init__(
+        self,
+        client: DeribitClient | None = None,
+        tickers: TickerStream | None = None,
+        perp_tickers: TickerStream | None = None,
+    ):
         self.client = client or DeribitClient()
         self.tickers = tickers or TickerStream()
+        # Separate stream: a TickerStream reconnects whenever its instrument set changes.
+        # It connects on first use, so unhedged runs never open it.
+        self.perp_tickers = perp_tickers or TickerStream()
         self._options: dict[str, list[Option]] = {}
 
     @staticmethod
@@ -114,6 +122,15 @@ class DeribitVenue:
             if name in names and raw.get("state") == "open"
         }
 
+    def perpetual(self, underlying: str) -> PerpQuote | None:
+        """The linear USDC perpetual. Deribit quotes funding per 8 hours; we store it per hour."""
+        name = f"{self._underlying(underlying)}_USDC-PERPETUAL"
+        raw = self.perp_tickers.quotes([name]).get(name)
+        if raw is None or raw.get("state") != "open":
+            return None
+        rate = optional_float(raw.get("current_funding"))
+        return PerpQuote(parse_ticker(name, raw), None if rate is None else rate / 8)
+
     def costs(self) -> DeribitFees:
         return DeribitFees()
 
@@ -121,4 +138,7 @@ class DeribitVenue:
         try:
             self.tickers.close()
         finally:
-            self.client.close()
+            try:
+                self.perp_tickers.close()
+            finally:
+                self.client.close()

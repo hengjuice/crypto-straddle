@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from crypto_straddle.core import Option, Quote
+from crypto_straddle.core import Option, PerpQuote, Quote
+from crypto_straddle.core.quotes import optional_float
 from crypto_straddle.venues.derive.client import DeriveClient, DeriveError
 from crypto_straddle.venues.derive.parsing import expiry_label, number, parse_option, parse_ticker
 
@@ -78,6 +79,17 @@ class DeriveVenue:
         )
         tickers = result.get("tickers", {}) if isinstance(result, dict) else {}
         return {name: parse_ticker(name, raw) for name, raw in tickers.items()}
+
+    def perpetual(self, underlying: str) -> PerpQuote | None:
+        """The ``<underlying>-PERP`` book. Derive's ``f`` is already an hourly funding rate."""
+        result = self.client.call(
+            "get_tickers", {"currency": underlying, "instrument_type": "perp"}
+        )
+        name = f"{underlying}-PERP"
+        raw = (result.get("tickers") or {}).get(name) if isinstance(result, dict) else None
+        if raw is None:
+            return None
+        return PerpQuote(parse_ticker(name, raw), optional_float(raw.get("f")))
 
     def costs(self) -> DeriveFees:
         return DeriveFees()

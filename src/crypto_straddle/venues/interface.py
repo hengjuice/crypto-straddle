@@ -27,6 +27,10 @@ class Venue(Protocol):
         """Top-of-book quotes for every option of one expiry, keyed by instrument name."""
         ...
 
+    # Optional, needed only for delta hedging:
+    #   perpetual(underlying) -> PerpQuote | None   top of book and hourly funding
+    # plus the venue's perpetual fees in PERP_COSTS in ``venues/__init__.py``.
+
     def costs(self) -> CostModel:
         """Fee model used when simulating fills on this venue."""
         ...

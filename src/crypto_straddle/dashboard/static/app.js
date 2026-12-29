@@ -40,7 +40,7 @@ function emptyRun(name) {
   return {
     name, start: null, end: null, status: "stopped", summary: null, offset: 0,
     t: [], bid: [], mid: [], ask: [], equity: [], position: [], iv: [], rv: [], spot: [],
-    buy: [], sell: [], legs: [], peak: [], dd: [], fills: [], cursor: 0,
+    buy: [], sell: [], legs: [], peak: [], dd: [], fills: [], hedge: [], cursor: 0,
   };
 }
 
@@ -61,6 +61,7 @@ function ingest(run, events) {
       run.rv.push(e.rv == null ? null : e.rv * 100);
       run.spot.push(e.spot);
       run.legs.push(e.legs || []);
+      run.hedge.push(e.hedge || null);
       run.buy.push(null);
       run.sell.push(null);
       const peak = i ? Math.max(run.peak[i - 1], e.equity) : e.equity;
@@ -327,6 +328,7 @@ function renderHeader(run) {
     st.venue && `venue: ${st.venue}`,
     st.capital && `capital: ${money(st.capital, 0)}`,
     st.ts && `started ${dateTimeOf(st.ts)}`,
+    st.delta_hedge && "delta-hedged",
     run.end && run.end.error && `error: ${run.end.error}`,
   ].filter(Boolean);
   $("run-meta").innerHTML = chips.map((c) => `<span class="chip">${escapeHtml(c)}</span>`).join("");
@@ -350,6 +352,17 @@ function renderKpis(run) {
     ["Position", qty(position), position > 0 ? "long" : position < 0 ? "short" : "flat"],
     ["Max drawdown", `${dd.toFixed(2)}%`, ""],
   ];
+  const hedge = n ? run.hedge[n - 1] : null;
+  if (hedge) {
+    const hedgePnl = atEnd && run.end.hedge ? run.end.hedge.pnl : hedge.pnl;
+    const hedgePosition = atEnd ? 0 : hedge.position;
+    tiles[2][0] = "Option fees";
+    tiles[3][0] = "Option trades";
+    tiles.push(
+      ["Options PnL", pnlHtml(pnl - hedgePnl, signedMoney(pnl - hedgePnl)), "without the hedge"],
+      ["Hedge PnL", pnlHtml(hedgePnl, signedMoney(hedgePnl)), `perp position ${qty(hedgePosition)}`],
+    );
+  }
   $("kpis").innerHTML = tiles
     .map(([label, value, sub]) => `<div class="kpi"><div class="kpi-label">${label}</div><div class="kpi-value">${value}</div><div class="kpi-sub">${sub}</div></div>`)
     .join("");

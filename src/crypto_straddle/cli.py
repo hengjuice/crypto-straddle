@@ -7,11 +7,12 @@ import logging
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from crypto_straddle.apps import backtest, paper_trade, record
 from crypto_straddle.data import LiveFeed, RecordingSource
 from crypto_straddle.engine import EVENTS_FILE, RunResult
-from crypto_straddle.execution import BrokerConfig
+from crypto_straddle.execution import BrokerConfig, HedgeConfig
 from crypto_straddle.products import PRODUCTS, make_product
 from crypto_straddle.strategies import STRATEGIES, make_strategy
 from crypto_straddle.venues import VENUES, costs_for, make_venue
@@ -29,8 +30,22 @@ def _iso_to_ts(value: str | None) -> float | None:
     )
 
 
-def _feed(args: argparse.Namespace) -> LiveFeed:
-    return LiveFeed(make_venue(args.venue), make_product(args.product), underlying=args.underlying)
+def _feed(args: argparse.Namespace, *, perpetual: bool) -> LiveFeed:
+    return LiveFeed(
+        make_venue(args.venue),
+        make_product(args.product),
+        underlying=args.underlying,
+        include_perpetual=perpetual,
+    )
+
+
+def _hedge(args: argparse.Namespace, **overrides: Any) -> HedgeConfig | None:
+    if not args.delta_hedge:
+        if args.hedge_band is not None:
+            raise ValueError("--hedge-band needs --delta-hedge")
+        return None
+    band = args.hedge_band if args.hedge_band is not None else HedgeConfig.band
+    return HedgeConfig(band=band, **overrides)
 
 
 def _print_summary(result: RunResult) -> None:
@@ -42,6 +57,16 @@ def _print_summary(result: RunResult) -> None:
         f"PnL {m['pnl']:+.2f} ({m['return_pct']:+.2f}%), fees {report['fees_paid']:.2f}, "
         f"max DD {m['max_drawdown_pct']:.2f}%, Sharpe {sharpe}"
     )
+    if (h := report.get("hedge")) is not None:
+        print(
+            f"options {h['option_pnl']:+.2f}, hedge {h['pnl']:+.2f} (price {h['price_pnl']:+.2f}, "
+            f"funding {h['funding']:+.2f}, fees {-h['fees_paid']:+.2f}), {h['trades']} hedge trades"
+        )
+        if h["price_source"] == "spot_proxy":
+            print(
+                "note: no perpetual quotes in this recording; hedged at spot with an assumed "
+                f"{h['proxy_half_spread_bps']:g} bps half spread and no funding"
+            )
 
 
 def cmd_record(args: argparse.Namespace) -> int:
@@ -49,7 +74,7 @@ def cmd_record(args: argparse.Namespace) -> int:
         args.out
         or Path("data") / args.venue / f"{args.underlying.lower()}_{args.product}_{_stamp()}.jsonl"
     )
-    feed = _feed(args)
+    feed = _feed(args, perpetual=args.perp)
     try:
         stats = record(feed, minutes=args.minutes, path=path, interval=args.interval)
     finally:
@@ -64,6 +89,7 @@ def cmd_backtest(args: argparse.Namespace) -> int:
     source = RecordingSource(args.data, start=_iso_to_ts(args.start), end=_iso_to_ts(args.end))
     # Validate before opening a result log or using the first snapshot's fee model.
     identity = None
+    has_perp = False
     for snap in source:
         if args.venue is not None and snap.venue != args.venue:
             raise ValueError(f"recording venue {snap.venue!r} does not match {args.venue!r}")
@@ -71,6 +97,8 @@ def cmd_backtest(args: argparse.Namespace) -> int:
         if identity is not None and current != identity:
             raise ValueError("one backtest must use one venue, underlying and product kind")
         identity = current
+        has_perp = has_perp or snap.perp is not None
+    hedge = _hedge(args, use_spot_proxy=not has_perp)
     config = None
     if args.capital is not None or args.band is not None:
         first = next(iter(source))
@@ -80,7 +108,9 @@ def cmd_backtest(args: argparse.Namespace) -> int:
             costs=costs_for(first.venue),
         )
     out = args.out or Path("runs") / f"backtest_{args.strategy}_{_stamp()}"
-    result = backtest(source, make_strategy(args.strategy), config, events_path=out / EVENTS_FILE)
+    result = backtest(
+        source, make_strategy(args.strategy), config, events_path=out / EVENTS_FILE, hedge=hedge
+    )
     result.extra["data"] = [str(p) for p in args.data]
     result.save(out)
     _print_summary(result)
@@ -94,7 +124,8 @@ def cmd_paper(args: argparse.Namespace) -> int:
         capital=args.capital if args.capital is not None else BrokerConfig.capital,
         rebalance_band=args.band if args.band is not None else BrokerConfig.rebalance_band,
     )
-    feed = _feed(args)
+    hedge = _hedge(args)
+    feed = _feed(args, perpetual=hedge is not None)
     try:
         result, stats = paper_trade(
             feed,
@@ -103,6 +134,7 @@ def cmd_paper(args: argparse.Namespace) -> int:
             out_dir=out,
             interval=args.interval,
             config=config,
+            hedge=hedge,
         )
     finally:
         feed.close()
@@ -157,12 +189,26 @@ def build_parser() -> argparse.ArgumentParser:
             type=float,
             help=f"rebalance band, share of position (default {BrokerConfig.rebalance_band:g})",
         )
+        p.add_argument(
+            "--delta-hedge",
+            action="store_true",
+            help="offset the options' delta with a simulated perpetual position (default off)",
+        )
+        p.add_argument(
+            "--hedge-band",
+            type=float,
+            help="net delta allowed per option contract before re-hedging "
+            f"(default {HedgeConfig.band:g})",
+        )
         p.add_argument("--out", "--output", dest="out", type=Path)
 
     rec = sub.add_parser("record", help="save live snapshots for later backtests")
     market_args(rec)
     rec.add_argument("--minutes", type=float, default=10.0)
     rec.add_argument("--out", type=Path)
+    rec.add_argument(
+        "--perp", action="store_true", help="also record the perpetual, for hedged backtests"
+    )
     rec.set_defaults(func=cmd_record)
 
     bt = sub.add_parser("backtest", help="run a strategy over recorded or historical data")

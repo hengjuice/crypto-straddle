@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from crypto_straddle.execution.costs import CostModel, ProportionalCosts
+from crypto_straddle.execution.costs import CostModel, PerpFees, ProportionalCosts
 from crypto_straddle.venues.deribit import DeribitFees, DeribitVenue
 from crypto_straddle.venues.derive import DeriveFees, DeriveVenue
 from crypto_straddle.venues.interface import Venue
@@ -21,6 +21,14 @@ COSTS: dict[str, Callable[[], CostModel]] = {
     "deribit": DeribitFees,
 }
 
+# name -> taker fees for the perpetual used by the delta hedge, checked 2026-12-29:
+# https://help.derive.xyz/en/articles/8691534-what-are-the-fees
+# https://support.deribit.com/hc/en-us/articles/25944746248989-Fees
+PERP_COSTS: dict[str, Callable[[], CostModel]] = {
+    "derive": lambda: PerpFees(taker_rate=0.0003, base_fee=0.1),
+    "deribit": lambda: PerpFees(taker_rate=0.00035),
+}
+
 
 def make_venue(name: str) -> Venue:
     try:
@@ -35,6 +43,12 @@ def costs_for(venue: str) -> CostModel:
     return factory() if factory else ProportionalCosts()
 
 
+def perp_costs_for(venue: str) -> CostModel:
+    """Perpetual fee model for a venue; falls back to 0.05% of notional for unknown venues."""
+    factory = PERP_COSTS.get(venue)
+    return factory() if factory else PerpFees()
+
+
 def accounting_for(venue: str) -> dict[str, str]:
     """Label the supported Deribit ledger explicitly; USDC is not converted to USD."""
     if venue == "deribit":
@@ -47,4 +61,13 @@ def accounting_for(venue: str) -> dict[str, str]:
     return {}
 
 
-__all__ = ["COSTS", "VENUES", "Venue", "costs_for", "make_venue"]
+__all__ = [
+    "COSTS",
+    "PERP_COSTS",
+    "VENUES",
+    "Venue",
+    "accounting_for",
+    "costs_for",
+    "make_venue",
+    "perp_costs_for",
+]

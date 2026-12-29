@@ -7,7 +7,7 @@ import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 
-from crypto_straddle.core import Option, Snapshot
+from crypto_straddle.core import Option, PerpQuote, Snapshot
 from crypto_straddle.data.recording import RecordingWriter
 from crypto_straddle.products.interface import MarketView, Product
 from crypto_straddle.venues.interface import Venue
@@ -26,7 +26,11 @@ class LiveFeed:
         underlying: str = "BTC",
         instrument_refresh_seconds: float = 300.0,
         clock: Callable[[], float] = time.time,
+        include_perpetual: bool = False,
     ) -> None:
+        if include_perpetual and not hasattr(venue, "perpetual"):
+            raise ValueError(f"venue {venue.name!r} does not provide perpetual quotes")
+        self.include_perpetual = include_perpetual
         self.venue = venue
         self.product = product
         self.underlying = underlying
@@ -64,7 +68,16 @@ class LiveFeed:
             underlying=self.underlying,
             spot=spot,
             package=package,
+            perp=self._perpetual() if self.include_perpetual else None,
         )
+
+    def _perpetual(self) -> PerpQuote | None:
+        """A failed perpetual request costs the hedge one step, not the whole options snapshot."""
+        try:
+            return self.venue.perpetual(self.underlying)  # type: ignore[attr-defined]
+        except Exception as exc:
+            log.warning("perpetual quote failed: %s: %s", type(exc).__name__, exc)
+            return None
 
     def close(self) -> None:
         """Release persistent venue connections when supported by the adapter."""

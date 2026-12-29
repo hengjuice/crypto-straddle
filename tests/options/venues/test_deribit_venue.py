@@ -267,3 +267,30 @@ def test_vol_gap_on_deribit_recording_trades_and_replays_with_fees(tmp_path):
     replay = backtest(RecordingSource([source]), VolGap())
     assert replay.metrics["pnl"] == pytest.approx(report["metrics"]["pnl"])
     assert replay.positions[-1] == 0
+
+
+def test_each_expiry_keeps_its_connection_until_it_drops_out_of_the_polls(monkeypatch):
+    later = EXPIRY + 86400
+    rows = [instrument(), instrument(strike=62000, expiration_timestamp=later * 1000)]
+    names = {EXPIRY: rows[0]["instrument_name"], later: rows[1]["instrument_name"]}
+    sockets = []
+
+    def connect(*args, **kwargs):
+        sockets.append(Socket([notification(name) for name in names.values()]))
+        return sockets[-1]
+
+    monkeypatch.setattr(
+        "crypto_straddle.venues.deribit.venue.TickerStream",
+        lambda: TickerStream(connect_fn=connect, clock=lambda: NOW, initial_timeout=0.05),
+    )
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, json={"result": rows}))
+    venue = DeribitVenue(DeribitClient(transport=transport))
+    for _ in range(3):
+        for expiry, name in names.items():
+            assert set(venue.option_quotes("BTC", expiry)) == {name}
+    assert len(sockets) == 2 and not any(s.closed for s in sockets)
+    venue.option_quotes("BTC", later)
+    venue.option_quotes("BTC", later)
+    assert [s.closed for s in sockets] == [True, False]
+    venue.close()
+    assert sockets[1].closed

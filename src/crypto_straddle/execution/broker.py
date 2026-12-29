@@ -6,9 +6,9 @@ Works for any :class:`~crypto_straddle.core.Package`, whatever its legs.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
-from crypto_straddle.core import Package, Snapshot
+from crypto_straddle.core import Option, Package, Snapshot
 from crypto_straddle.execution.costs import CostModel, NoCosts
 from crypto_straddle.strategies.interface import Decision, Side
 
@@ -33,16 +33,17 @@ class Fill:
     contracts: float  # + bought, - sold
     price: float  # per package contract, after slippage
     fees: float
-    reason: str  # "signal" | "roll" | "close"
+    reason: str  # "signal" | "roll" | "expiry" | "close"
 
 
 @dataclass
 class BrokerStats:
-    rolls: int = 0
+    rolls: int = 0  # closed because the data has no quotes for the held package
+    expired: int = 0
     skipped_by_band: int = 0
     capped_by_size: int = 0
     forced_beyond_visible: int = 0
-    unquoted: int = 0
+    unquoted: int = 0  # steps that could not trade for lack of quotes
 
 
 class PaperBroker:
@@ -51,6 +52,8 @@ class PaperBroker:
         self.cash = config.capital
         self.position = 0.0  # package contracts, negative when short
         self.held: Package | None = None  # latest quotes for the package we hold
+        self._quoted = False  # whether the latest snapshot quoted it
+        self._last_spot: tuple[float, float] | None = None  # (ts, spot)
         self.fills: list[Fill] = []
         self.stats = BrokerStats()
         self.fees_paid = 0.0
@@ -66,44 +69,72 @@ class PaperBroker:
 
     # --- order flow ----------------------------------------------------------
 
-    def sync(self, snap: Snapshot) -> list[Fill]:
-        """Track the held package; close it if the product has moved to a different one.
+    def view(self, snap: Snapshot) -> Snapshot:
+        """``snap`` with the held package in place of the selected one while a position is open."""
+        return snap if self.held is None else replace(snap, package=self.held)
 
-        Once a different package is selected we stop receiving its quotes, so it is closed
-        at its last known quotes instead of being revalued at unrelated prices.
+    def sync(self, snap: Snapshot) -> list[Fill]:
+        """Update the held package's quotes, or settle it at expiry.
+
+        A position keeps its strikes when the product selects others. If its quotes are missing
+        for a moment, the last known ones are kept. Only a source that never supplies them
+        (``snap.quotes is None``) forces a close, at those last known quotes.
         """
+        before, self._last_spot = self._last_spot, (snap.ts, snap.spot)
         if abs(self.position) < _TINY:
             self.position, self.held = 0.0, None
             return []
         assert self.held is not None
-        if snap.package.id == self.held.id:
-            self.held = snap.package
-            return []
-        self.stats.rolls += 1
-        return [self._close(snap, self.held, reason="roll")]
+        expiry = self.held.expiry
+        if expiry is not None and snap.ts >= expiry:
+            seen = [self._last_spot] if before is None else [before, self._last_spot]
+            _, spot = min(seen, key=lambda point: abs(point[0] - expiry))
+            return [self._settle(snap, self.held, spot)]
+        fresh = snap.requote(self.held)
+        if fresh is None and snap.quotes is None:
+            self.stats.rolls += 1
+            return [self._close(snap, self.held, reason="roll")]
+        self._quoted = fresh is not None and self._can_value(fresh)
+        if fresh is not None and self._quoted:
+            self.held = fresh
+        return []
 
     def rebalance(self, snap: Snapshot, decision: Decision) -> list[Fill]:
         fills = self.sync(snap)
+        if self.held is not None:
+            if not self._quoted:
+                self.stats.unquoted += 1
+                return fills
+            if self.held.id != snap.package.id and self._reverses(decision):
+                # The opposite side is a new position, so it belongs in the current selection.
+                fills += self._trade(self.view(snap), Decision.flat())
+                if self.held is not None:
+                    return fills
+        return fills + self._trade(self.view(snap), decision)
+
+    def _trade(self, snap: Snapshot, decision: Decision) -> list[Fill]:
+        """Move the position towards ``decision`` in ``snap.package``."""
         package = snap.package
         if not package.two_sided:
             self.stats.unquoted += 1
-            return fills
+            return []
         target = self.target_contracts(snap, decision)
         delta = target - self.position
-        if abs(delta) < self.config.min_trade_contracts:
-            return fills
+        # A remainder below the minimum may still be closed, or it would pin the old strikes.
+        closing = target == 0.0 and abs(self.position) >= _TINY
+        if abs(delta) < self.config.min_trade_contracts and not closing:
+            return []
         if self._inside_band(target):
             self.stats.skipped_by_band += 1
-            return fills
+            return []
         if self.config.cap_to_visible_size:
             visible = package.available(buying=delta > 0)
             if abs(delta) > visible:
                 self.stats.capped_by_size += 1
                 delta = math.copysign(visible, delta)
-        if abs(delta) < self.config.min_trade_contracts:
-            return fills
-        fills.append(self._execute(snap, package, delta, reason="signal"))
-        return fills
+        if abs(delta) < (_TINY if closing else self.config.min_trade_contracts):
+            return []
+        return [self._execute(snap, package, delta, reason="signal")]
 
     def close_all(self, snap: Snapshot) -> list[Fill]:
         """End-of-run exit. Never capped: a run must finish flat."""
@@ -128,6 +159,35 @@ class PaperBroker:
         return -notional / package.ask if package.ask > 0 else 0.0
 
     # --- internals -----------------------------------------------------------
+
+    def _reverses(self, decision: Decision) -> bool:
+        if decision.size <= 0:
+            return False
+        return decision.side is (Side.SHORT if self.position > 0 else Side.LONG)
+
+    def _can_value(self, package: Package) -> bool:
+        """Whether the exit side is quoted. No bid is a real value of zero; no ask is no quote."""
+        buying = self.position < 0
+        return all(
+            leg.quote.ask > 0 or ((leg.ratio > 0) != buying and leg.quote.bid > 0)
+            for leg in package.legs
+        )
+
+    def _settle(self, snap: Snapshot, package: Package, spot: float) -> Fill:
+        """Cash settlement at intrinsic value, without a delivery fee. Assumes one expiry."""
+        value = 0.0
+        for leg in package.legs:
+            option = leg.instrument
+            if isinstance(option, Option):
+                move = spot - option.strike if option.is_call else option.strike - spot
+                value += leg.ratio * max(0.0, move)
+        contracts = -self.position
+        self.cash -= contracts * value
+        self.position, self.held = 0.0, None
+        self.stats.expired += 1
+        fill = Fill(snap.ts, package.id, contracts, value, 0.0, "expiry")
+        self.fills.append(fill)
+        return fill
 
     def _inside_band(self, target: float) -> bool:
         band, current = self.config.rebalance_band, self.position
@@ -172,7 +232,7 @@ class PaperBroker:
         if abs(self.position) < _TINY:
             self.position, self.held = 0.0, None
         else:
-            self.held = package
+            self.held, self._quoted = package, True
         fill = Fill(snap.ts, package.id, contracts, price, fees, reason)
         self.fills.append(fill)
         return fill

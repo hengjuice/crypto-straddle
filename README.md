@@ -126,9 +126,9 @@ To use testnet, set **both** `DERIBIT_API_URL` to
 is the default. Testnet liquidity does not represent production liquidity.
 
 The existing paper broker still uses simplified short collateral, fractional base
-units without exchange lot rounding, last-known quotes when rolling, and an uncapped
-final close. It does not reproduce Deribit portfolio margin, liquidations, expiry
-delivery or queue position. These are paper simulations, with no exchange order API.
+units without exchange lot rounding, intrinsic-value settlement at expiry without a
+delivery fee, and an uncapped final close. It does not reproduce Deribit portfolio
+margin, liquidations, the averaged delivery price or queue position. These are paper simulations, with no exchange order API.
 
 References: [instrument metadata](https://docs.deribit.com/api-reference/market-data/public-get_instruments),
 [ticker subscriptions](https://docs.deribit.com/subscriptions/market-data/tickerinstrument_nameinterval),
@@ -144,6 +144,10 @@ uv --cache-dir .uv-cache run --locked trading paper --strategy vol-gap --venue d
 Unsupported strategy/exchange/mode combinations fail before running. For options
 backtests, `--venue` must match the recorded data. Each recording set must contain
 one venue, underlying and product kind; mixing them is rejected.
+
+An open options position keeps its original strikes when spot moves nearer another one.
+Recordings made before this was added still load, but lack the quotes for it; see
+[Recordings](docs/options.md#recordings).
 
 ## Folder structure
 

@@ -68,8 +68,27 @@ class DeribitVenue:
 
     def __init__(self, client: DeribitClient | None = None, tickers: TickerStream | None = None):
         self.client = client or DeribitClient()
-        self.tickers = tickers or TickerStream()
+        self._idle = [tickers] if tickers is not None else []
+        self._streams: dict[int, TickerStream] = {}  # one per expiry in use
+        self._used: dict[int, int] = {}  # expiry -> request number of its last use
+        self._requests = 0
         self._options: dict[str, list[Option]] = {}
+
+    def _stream(self, expiry: int) -> TickerStream:
+        """The expiry's own connection, so quoting two expiries per poll never resubscribes.
+
+        An expiry not requested since this one's previous request has dropped out of the polls,
+        so its connection is closed.
+        """
+        previous = self._used.get(expiry, 0)
+        for other in [e for e, used in self._used.items() if used < previous]:
+            del self._used[other]
+            self._streams.pop(other).close()
+        if expiry not in self._streams:
+            self._streams[expiry] = self._idle.pop() if self._idle else TickerStream()
+        self._requests += 1
+        self._used[expiry] = self._requests
+        return self._streams[expiry]
 
     @staticmethod
     def _underlying(underlying: str) -> str:
@@ -107,7 +126,7 @@ class DeribitVenue:
         if options is None:
             options = self.options(underlying)
         names = [o.name for o in options if o.expiry == expiry]
-        raw_quotes = self.tickers.quotes(names)
+        raw_quotes = self._stream(expiry).quotes(names)
         return {
             name: parse_ticker(name, raw)
             for name, raw in raw_quotes.items()
@@ -119,6 +138,7 @@ class DeribitVenue:
 
     def close(self) -> None:
         try:
-            self.tickers.close()
+            for stream in [*self._streams.values(), *self._idle]:
+                stream.close()
         finally:
             self.client.close()

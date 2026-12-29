@@ -2,14 +2,14 @@ import json
 
 import pandas as pd
 import pytest
-from builders import SAMPLE, Clock, FakeVenue, snapshot, strangle
+from builders import SAMPLE, Clock, FakeVenue, MovingVenue, snapshot, strangle
 
 from crypto_straddle.apps import backtest, paper_trade
 from crypto_straddle.cli import main
-from crypto_straddle.data import LiveFeed, RecordingSource
+from crypto_straddle.data import LiveFeed, RecordingSource, RecordingWriter
 from crypto_straddle.engine import max_drawdown, run, sharpe
 from crypto_straddle.execution import BrokerConfig, NoCosts
-from crypto_straddle.products import Strangle
+from crypto_straddle.products import Straddle, Strangle
 from crypto_straddle.strategies import Decision, Side, StayFlat
 
 
@@ -112,3 +112,62 @@ def test_cli_list(capsys):
     assert main(["list"]) == 0
     out = capsys.readouterr().out
     assert "derive" in out and "straddle" in out and "vol-gap" in out
+
+
+class LongAndWatch:
+    name = "long-and-watch"
+
+    def __init__(self):
+        self.seen = []
+
+    def decide(self, snap, context):
+        self.seen.append((context.position > 0, snap.package.id))
+        return Decision(Side.LONG, 0.2)
+
+
+@pytest.mark.parametrize(
+    "product, first",
+    [(Straddle, "straddle:59000-C|59000-P"), (Strangle, "strangle:61000-C|59000-P")],
+)
+def test_held_position_survives_a_strike_change_in_paper_and_backtest(
+    product, first, tmp_path, monkeypatch
+):
+    import crypto_straddle.data.live as live
+
+    monkeypatch.setattr(live.time, "sleep", lambda s: None)
+    ticks = iter(range(10_000))
+    monkeypatch.setattr(live.time, "monotonic", lambda: next(ticks) * 0.5)
+    clock = Clock()
+
+    def advancing_clock():
+        clock.now += 0.5
+        return clock.now
+
+    venue = MovingVenue([60_000, 60_000, 60_000, 62_000, 62_000, 62_500])
+    feed = LiveFeed(venue, product(), clock=advancing_clock)
+    config = BrokerConfig(costs=NoCosts(), rebalance_band=10.0)
+    strategy = LongAndWatch()
+    paper, _ = paper_trade(feed, strategy, minutes=0.1, out_dir=tmp_path, config=config)
+    source = RecordingSource([tmp_path / "snapshots.jsonl"])
+    assert len({s.package.id for s in source}) > 1  # the selection did move
+    replay = backtest(source, LongAndWatch(), config)
+
+    for result in (paper, replay):
+        assert [(f.reason, f.package_id) for f in result.fills] == [
+            ("signal", first),
+            ("close", first),
+        ]
+        assert result.stats.rolls == 0
+        assert set(result.package_ids) == {first}
+        assert result.equity[4] > result.equity[2]  # marked at live prices, not frozen
+    assert replay.equity == pytest.approx(paper.equity)
+    assert all(package == first for holding, package in strategy.seen if holding)
+
+
+def test_version_2_recordings_still_close_when_the_selected_strike_changes(tmp_path):
+    path = tmp_path / "v2.jsonl"
+    with RecordingWriter(path) as rec:
+        for ts, package in ((1.0, strangle()), (2.0, strangle()), (3.0, strangle(62_000, 58_000))):
+            rec.write(snapshot(ts, package=package))
+    result = backtest(RecordingSource([path]), Scripted([Side.LONG] * 3))
+    assert [f.reason for f in result.fills] == ["signal", "roll", "signal", "close"]

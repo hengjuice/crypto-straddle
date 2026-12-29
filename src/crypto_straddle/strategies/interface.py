@@ -1,4 +1,7 @@
-"""Strategies decide *whether* to be long, short or flat the selected package.
+"""Strategies decide *whether* to be long, short or flat a package.
+
+``snapshot.package`` is the package held while a position is open, and the product's current
+selection otherwise.
 
 To add a strategy: create ``library/<name>.py`` with a class that has ``name`` and
 ``decide(snapshot, context)``, then register it in ``strategies/__init__.py``.

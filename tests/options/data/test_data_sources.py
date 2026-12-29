@@ -1,5 +1,8 @@
+import json
+from dataclasses import replace
+
 import pytest
-from builders import SAMPLE, Clock, FakeVenue, snapshot
+from builders import EXPIRY, SAMPLE, Clock, FakeVenue, MovingVenue, quote, snapshot, strangle
 
 from crypto_straddle.data import (
     LiveFeed,
@@ -78,3 +81,32 @@ def test_real_derive_sample_is_readable_and_sane():
         assert call.instrument.strike > s.spot > put.instrument.strike
         assert s.package.bid < s.package.ask
         assert s.venue == "derive"
+
+
+def test_live_feed_keeps_quoting_earlier_selections_until_they_expire():
+    clock = Clock()
+    feed = LiveFeed(MovingVenue([60_000, 62_000]), Strangle(), clock=clock)
+    first, second = feed.poll(), feed.poll()
+    assert first.quotes == ()
+    assert second.package.id == "strangle:63000-C|61000-P"
+    held = second.requote(first.package)
+    assert held.id == first.package.id
+    assert held.bid == 1_100 + 100  # the 61000 call is now 1000 in the money
+    clock.now = EXPIRY - 7 * 3600
+    assert feed.poll().requote(first.package) is not None
+    feed._selected = {name: int(clock.now) for name in feed._selected}  # as if they expired now
+    assert feed.poll().requote(first.package) is None
+
+
+def test_recordings_keep_other_quotes_and_version_2_still_loads(tmp_path):
+    path = tmp_path / "mixed.jsonl"
+    extra = replace(snapshot(2.0), quotes=(quote("BTC-X-65000-C", 10, 12),))
+    with RecordingWriter(path) as rec:
+        rec.write(snapshot(1.0))
+        rec.write(extra)
+    assert [json.loads(line)["v"] for line in path.read_text().splitlines()] == [2, 3]
+    assert list(read_recording(path)) == [snapshot(1.0), extra]
+    old = next(iter(RecordingSource([SAMPLE])))
+    assert old.quotes is None
+    assert old.requote(old.package) == old.package
+    assert old.requote(strangle()) is None

@@ -95,6 +95,27 @@ class FakeVenue:
         return NoCosts()
 
 
+class MovingVenue(FakeVenue):
+    """Spot follows ``path``, one step per poll, then stays; option prices follow spot."""
+
+    def __init__(self, path):
+        super().__init__()
+        self.path = list(path)
+        self.now = self.path[0]
+
+    def spot(self, underlying):
+        self.now = self.path.pop(0) if self.path else self.now
+        return float(self.now)
+
+    def option_quotes(self, underlying, expiry):
+        quotes = {}
+        for k in (59_000, 61_000, 63_000):
+            for right, intrinsic in (("C", self.now - k), ("P", k - self.now)):
+                bid = 100 + max(0, intrinsic)
+                quotes[f"{k}-{right}"] = quote(f"{k}-{right}", bid, bid + 5)
+        return quotes
+
+
 class Clock:
     def __init__(self, now=1_000_000.0):
         self.now = now

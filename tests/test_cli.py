@@ -179,3 +179,13 @@ def test_paper_forwards_venue_strategy_and_parameters(monkeypatch):
             "5",
         ]
     ]
+
+
+def test_unified_walk_forward_reports_out_of_sample(tmp_path):
+    output = tmp_path / "wf"
+    argv = ["walk-forward", "--strategy", "vol-gap", "--venue", "derive", "--data", str(SAMPLE)]
+    argv += ["--train-hours", "0.02", "--test-hours", "0.01", "--output", str(output)]
+    assert main(argv) == 0
+    report = json.loads((output / "report.json").read_text())
+    assert report["mode"] == "walk-forward"
+    assert report["out_of_sample"]["folds"] == len(report["folds"]) > 0

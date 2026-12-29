@@ -19,6 +19,7 @@ def run(
     strategy: Strategy,
     config: BrokerConfig = BrokerConfig(),
     events: EventSink | None = None,
+    context: Context | None = None,
 ) -> RunResult:
     """Feed snapshots to a strategy and fill its decisions on the paper broker.
 
@@ -26,9 +27,10 @@ def run(
     trades at prices it had no time to react to. ``snapshots`` can be a list, a
     historical source, or a live stream: the loop is identical for all three.
     If ``events`` is given, every step, fill and the final result are emitted to it.
+    A ``context`` with spot history from before the first snapshot lets signals start ready.
     """
     broker = PaperBroker(config)
-    context = Context()
+    context = context if context is not None else Context()
     result = RunResult(strategy=strategy.name, config=config)
     pending = None
     last: Snapshot | None = None

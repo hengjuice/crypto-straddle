@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from crypto_straddle.core.package import Package
+from crypto_straddle.core.perpetual import PerpQuote
 
 SECONDS_PER_YEAR = 365.0 * 24 * 3600
 RECORD_VERSION = 2
@@ -18,6 +19,7 @@ class Snapshot:
     underlying: str
     spot: float
     package: Package
+    perp: PerpQuote | None = None  # only collected when asked for, e.g. to hedge delta
 
     @property
     def seconds_to_expiry(self) -> float | None:
@@ -35,7 +37,7 @@ class Snapshot:
         return None if seconds is None else seconds / SECONDS_PER_YEAR
 
     def to_record(self) -> dict[str, Any]:
-        return {
+        record = {
             "v": RECORD_VERSION,
             "ts": self.ts,
             "venue": self.venue,
@@ -43,6 +45,9 @@ class Snapshot:
             "spot": self.spot,
             "package": self.package.to_record(),
         }
+        if self.perp is not None:  # optional key, so version 2 recordings stay compatible
+            record["perp"] = self.perp.to_record()
+        return record
 
     @classmethod
     def from_record(cls, record: dict[str, Any]) -> Snapshot:
@@ -54,4 +59,5 @@ class Snapshot:
             underlying=record["underlying"],
             spot=float(record["spot"]),
             package=Package.from_record(record["package"]),
+            perp=PerpQuote.from_record(record["perp"]) if record.get("perp") else None,
         )

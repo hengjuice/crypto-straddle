@@ -140,7 +140,7 @@ src/crypto_straddle/
 │   ├── signals/         building blocks, e.g. realized volatility
 │   └── library/         vol_gap.py · flat.py
 ├── data/          live feed, recordings, historical sources
-├── execution/     paper broker and fee models
+├── execution/     paper broker, fee models, delta hedge
 ├── engine/        event loop, event log, results, metrics
 ├── apps/          record · backtest · paper workflows
 ├── dashboard/     local web UI: server, run store, static page
@@ -173,15 +173,64 @@ Pricing, sizing, fees, recording, backtesting and paper trading then work with i
 - **Rebalancing:** same-side resizes under 20% are skipped, to save costs.
 - **Strike changes:** if the product switches to a new package, the old one is closed at its last quotes.
 
+## Delta hedging
+
+A long strangle gains when volatility rises, but it also gains or loses as soon as the price
+drifts to one side. `--delta-hedge` offsets that second part with a simulated position in the
+perpetual future, so the result is closer to a pure volatility trade. It is **off by default
+and paper only**: no order is ever sent.
+
+```bash
+straddle paper    --strategy vol-gap --delta-hedge --minutes 60
+straddle record   --perp --minutes 30 --out data/derive/session.jsonl
+straddle backtest --strategy vol-gap --delta-hedge --data data/derive/session.jsonl
+```
+
+**Rule.** After each snapshot the engine adds up the delta of the options held (the venue's own
+delta) and of the perpetual, in coins. If the total is more than `--hedge-band` (default `0.10`)
+per option contract, it trades the perpetual back to zero total delta. A smaller band tracks
+more closely and pays more in costs. When the options are closed, so is the hedge.
+
+**Timing.** Like option orders, a hedge is filled on the **next** snapshot. A new option
+position is therefore unhedged for one snapshot, and the hedge outlives a closed one by one.
+
+**Costs.**
+
+| Item | How it is modelled |
+|---|---|
+| Spread | Buys pay the perpetual's ask, sells receive its bid, up to the visible size. The final close is not capped. |
+| Fees | Standard taker rates: Derive `$0.01 + 0.03%` of notional per order, Deribit `0.035%`. These are the rates the venues' APIs returned on 2026-12-29. `PERP_COSTS` in `venues/__init__.py` holds them. |
+| Funding | Charged for the time between snapshots at the last recorded rate. Positive rates cost a long hedge and pay a short one. |
+
+**Results.** `equity` and the headline PnL include the hedge. The two parts are reported
+separately in the printed summary, on the dashboard and in the `hedge` section of `report.json`:
+`option_pnl` and `pnl` (the hedge), which adds up `price_pnl + funding - fees_paid`. The top-level
+`trades` and `fees_paid` stay options only. `hedge_fills.parquet` lists every hedge trade. Option
+trades are sized without looking at hedge profit, so a run makes the same option trades
+with and without the hedge and `option_pnl` equals the unhedged result.
+
+**Assumptions.**
+
+- Recordings made without `--perp` have no perpetual quotes. The CLI then hedges at the spot
+  price with an assumed 2 bps half spread, unlimited size and **no funding**, and says so. The
+  report shows `price_source: spot_proxy`. Hedged paper runs always use the real perpetual.
+- If a perpetual quote or option delta is missing for a moment, the current hedge is kept.
+  `missing_quotes`, `missing_delta` and `hours_without_funding_rate` in the report count these.
+- Deribit's `current_funding` is an 8-hour rate and is divided by 8. Derive's is already hourly.
+- Hedge sizes are not rounded to exchange lots, and the perpetual uses no margin and is never
+  liquidated.
+- Only delta is hedged. Gamma, vega and time decay remain, and price moves inside the band or
+  between snapshots still show up in the result.
+
 ## Limitations
 
 - Paper trading at displayed top of book only. No queue position or market impact.
-- Positions are not delta-hedged, so results include price direction as well as volatility.
+- Without `--delta-hedge`, results include price direction as well as volatility.
 - On Derive, fees and spreads currently outweigh short-horizon edges. Check `runs/` before drawing conclusions.
 
 ## Roadmap
 
-- [ ] Delta-hedge with the perpetual
+- [x] Delta-hedge with the perpetual
 - [ ] Deribit adapter
 - [ ] Walk-forward evaluation on longer recordings
 - [ ] Better volatility forecasts (EWMA, HAR)

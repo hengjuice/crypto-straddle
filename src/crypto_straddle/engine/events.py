@@ -1,7 +1,8 @@
 """A per-step event log, written while a run is in progress.
 
 The dashboard follows this file to show runs live, and replays it for finished runs.
-Each line is one JSON object with a ``type``: ``start``, ``tick``, ``fill`` or ``end``.
+Each line is one JSON object with a ``type``: ``start``, ``tick``, ``fill``, ``hedge_fill``
+(delta-hedged runs only) or ``end``.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from types import TracebackType
 from typing import Any, Protocol
 
 from crypto_straddle.core import Snapshot
-from crypto_straddle.execution import Fill
+from crypto_straddle.execution import Fill, HedgeFill
 
 EVENTS_FILE = "events.jsonl"
 
@@ -99,3 +100,7 @@ def tick_event(
 
 def fill_event(fill: Fill) -> dict[str, Any]:
     return {"type": "fill", **asdict(fill)}
+
+
+def hedge_fill_event(fill: HedgeFill) -> dict[str, Any]:
+    return {"type": "hedge_fill", **asdict(fill)}

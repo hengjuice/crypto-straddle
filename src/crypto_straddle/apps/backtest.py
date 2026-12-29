@@ -10,7 +10,7 @@ from crypto_straddle.core import Snapshot
 from crypto_straddle.engine import EventLog, RunResult, run
 from crypto_straddle.execution import BrokerConfig
 from crypto_straddle.strategies import Strategy
-from crypto_straddle.venues import accounting_for, costs_for
+from crypto_straddle.venues import accounting_for, costs_for, rules_for
 
 
 def backtest(
@@ -22,7 +22,7 @@ def backtest(
 ) -> RunResult:
     """Run ``strategy`` over ``source``.
 
-    If no config is given, fees come from the venue recorded in the first snapshot, so a
+    If no config is given, fees and contract rules come from the venue recorded in the first snapshot, so a
     Derive recording is charged Derive fees without any network access. With
     ``events_path``, a step-by-step event log is written for the dashboard's replay view.
     """
@@ -31,7 +31,7 @@ def backtest(
     if first is None:
         raise ValueError("historical source produced no snapshots")
     if config is None:
-        config = BrokerConfig(costs=costs_for(first.venue))
+        config = BrokerConfig(costs=costs_for(first.venue), rules=rules_for(first.venue))
     stream = itertools.chain([first], snapshots)
     if events_path is None:
         result = run(stream, strategy, config)

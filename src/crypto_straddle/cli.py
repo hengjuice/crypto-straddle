@@ -14,7 +14,7 @@ from crypto_straddle.engine import EVENTS_FILE, RunResult
 from crypto_straddle.execution import BrokerConfig
 from crypto_straddle.products import PRODUCTS, make_product
 from crypto_straddle.strategies import STRATEGIES, make_strategy
-from crypto_straddle.venues import VENUES, costs_for, make_venue
+from crypto_straddle.venues import VENUES, costs_for, make_venue, rules_for
 
 
 def _stamp() -> str:
@@ -78,6 +78,7 @@ def cmd_backtest(args: argparse.Namespace) -> int:
             capital=args.capital if args.capital is not None else BrokerConfig.capital,
             rebalance_band=args.band if args.band is not None else BrokerConfig.rebalance_band,
             costs=costs_for(first.venue),
+            rules=rules_for(first.venue),
         )
     out = args.out or Path("runs") / f"backtest_{args.strategy}_{_stamp()}"
     result = backtest(source, make_strategy(args.strategy), config, events_path=out / EVENTS_FILE)

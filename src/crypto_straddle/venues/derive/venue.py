@@ -13,11 +13,12 @@ from crypto_straddle.venues.derive.parsing import expiry_label, number, parse_op
 class DeriveFees:
     """Per leg: ``base_fee + units * min(taker_rate * spot, price_cap * option_price)``.
 
-    Defaults are the values Derive returned for BTC options ($0.50, 0.03%, 12.5%).
+    Defaults are the values Derive returned for every live BTC and ETH option on
+    2026-12-29 ($0.10, 0.03%, 12.5%).
     Check the venue's current schedule before trusting results.
     """
 
-    base_fee: float = 0.5
+    base_fee: float = 0.1
     taker_rate: float = 0.0003
     price_cap: float = 0.125
 

@@ -118,8 +118,8 @@ def test_option_quotes_request_the_expiry_date():
 
 def test_derive_fees_use_the_cheaper_of_spot_rate_and_price_cap():
     fees = DeriveFees()
-    assert fees.leg_fee(1.0, price=500, spot=60_000) == pytest.approx(0.5 + 18.0)  # 0.03% of spot
-    assert fees.leg_fee(2.0, price=40, spot=60_000) == pytest.approx(0.5 + 2 * 5.0)  # 12.5% of $40
+    assert fees.leg_fee(1.0, price=500, spot=60_000) == pytest.approx(0.1 + 18.0)  # 0.03% of spot
+    assert fees.leg_fee(2.0, price=40, spot=60_000) == pytest.approx(0.1 + 2 * 5.0)  # 12.5% of $40
     assert fees.leg_fee(0.0, price=40, spot=60_000) == 0.0
 
 

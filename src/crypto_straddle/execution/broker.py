@@ -10,6 +10,13 @@ from dataclasses import dataclass, field
 
 from crypto_straddle.core import Package, Snapshot
 from crypto_straddle.execution.costs import CostModel, NoCosts
+from crypto_straddle.execution.margin import (
+    ContractRules,
+    ceil_to_lot,
+    floor_to_lot,
+    package_lot,
+    package_margin,
+)
 from crypto_straddle.strategies.interface import Decision, Side
 
 _TINY = 1e-9
@@ -18,12 +25,13 @@ _TINY = 1e-9
 @dataclass(frozen=True)
 class BrokerConfig:
     capital: float = 10_000.0
-    short_collateral: float = 1.5  # equity needed per $ of short premium
+    short_collateral: float = 1.5  # equity needed per $ of short premium; unused with rules
     rebalance_band: float = 0.2  # skip same-side resizes smaller than this share of the position
     cap_to_visible_size: bool = True
     min_trade_contracts: float = 0.001
     slippage_bps: float = 0.0
     costs: CostModel = field(default_factory=NoCosts)
+    rules: ContractRules | None = None  # venue lot sizes, margin and liquidation
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,7 +41,7 @@ class Fill:
     contracts: float  # + bought, - sold
     price: float  # per package contract, after slippage
     fees: float
-    reason: str  # "signal" | "roll" | "close"
+    reason: str  # "signal" | "roll" | "close" | "liquidation"
 
 
 @dataclass
@@ -43,6 +51,9 @@ class BrokerStats:
     capped_by_size: int = 0
     forced_beyond_visible: int = 0
     unquoted: int = 0
+    below_min_lot: int = 0  # wanted a position, but less than one lot of it
+    capped_by_margin: int = 0  # short reduced or blocked by initial margin
+    liquidations: int = 0
 
 
 class PaperBroker:
@@ -89,6 +100,11 @@ class PaperBroker:
             self.stats.unquoted += 1
             return fills
         target = self.target_contracts(snap, decision)
+        lot = None if self.config.rules is None else package_lot(self.config.rules, package)
+        if lot is not None:
+            wanted, target = target, floor_to_lot(target, lot)
+            if wanted != 0.0 and target == 0.0:
+                self.stats.below_min_lot += 1
         delta = target - self.position
         if abs(delta) < self.config.min_trade_contracts:
             return fills
@@ -100,10 +116,46 @@ class PaperBroker:
             if abs(delta) > visible:
                 self.stats.capped_by_size += 1
                 delta = math.copysign(visible, delta)
+                if lot is not None:
+                    delta = floor_to_lot(delta, lot)
         if abs(delta) < self.config.min_trade_contracts:
             return fills
         fills.append(self._execute(snap, package, delta, reason="signal"))
         return fills
+
+    def liquidate(self, snap: Snapshot) -> list[Fill]:
+        """Buy back just enough of a position whose maintenance margin exceeds the balance.
+
+        Limited to visible size, so a thin book spreads a liquidation over several snapshots.
+        """
+        rules, held = self.config.rules, self.held
+        if rules is None or held is None or abs(self.position) < _TINY:
+            return []
+        short = self.position < 0
+        margin = package_margin(rules, held, snap.spot, short=short, initial=False)
+        shortfall = abs(self.position) * margin - self.margin_balance()
+        if margin <= 0 or shortfall <= _TINY:
+            return []
+        if any(leg.fill_price(short) <= 0 for leg in held.legs):
+            self.stats.unquoted += 1
+            return []
+        lot = package_lot(rules, held)
+        # Closing one package releases its margin but costs its exit price and fees.
+        freed = margin + self._unit_cash(held, snap.spot, buying=short, liquidation=True)
+        size = abs(self.position)
+        if freed > 0:
+            size = min(size, ceil_to_lot(shortfall / freed, lot))
+        if self.config.cap_to_visible_size:
+            size = min(size, floor_to_lot(held.available(buying=short), lot))
+        if size < _TINY:
+            self.stats.capped_by_size += 1
+            return []
+        self.stats.liquidations += 1
+        return [self._execute(snap, held, size if short else -size, reason="liquidation")]
+
+    def margin_balance(self) -> float:
+        """Standard margin balance: equity less option value, which here is the cash."""
+        return self.cash
 
     def close_all(self, snap: Snapshot) -> list[Fill]:
         """End-of-run exit. Never capped: a run must finish flat."""
@@ -124,10 +176,49 @@ class PaperBroker:
                 package, snap.spot, buying=True
             )
             return budget / cost if cost > 0 else 0.0
+        if self.config.rules is not None:
+            return self._margined_short(snap, size, self.config.rules)
         notional = min(size * self.config.capital, equity / self.config.short_collateral)
         return -notional / package.ask if package.ask > 0 else 0.0
 
     # --- internals -----------------------------------------------------------
+
+    def _margined_short(self, snap: Snapshot, size: float, rules: ContractRules) -> float:
+        """Short target limited so that initial margin is covered after the trade.
+
+        A shortfall blocks increases only; it does not force an existing short to shrink.
+        """
+        package = snap.package
+        if package.ask <= 0:
+            return 0.0
+        wanted = size * self.config.capital / package.ask
+        margin = package_margin(rules, package, snap.spot, short=True, initial=True)
+        proceeds = self._unit_cash(package, snap.spot, buying=False)
+        # After selling (position + n): cash + (position + n) * proceeds >= n * margin
+        needed = margin - proceeds
+        if needed <= 0:
+            return -wanted
+        allowed = max(0.0, (self.margin_balance() + self.position * proceeds) / needed)
+        allowed = max(allowed, -self.position)
+        if wanted > allowed:
+            self.stats.capped_by_margin += 1
+        return -min(wanted, allowed)
+
+    def _unit_cash(
+        self, package: Package, spot: float, *, buying: bool, liquidation: bool = False
+    ) -> float:
+        """Cash received for trading one package, after slippage and fees; negative if paid."""
+        slip = self.config.slippage_bps / 1e4
+        cash = 0.0
+        for leg in package.legs:
+            buying_leg = (leg.ratio > 0) == buying
+            price = leg.fill_price(buying) * ((1 + slip) if buying_leg else (1 - slip))
+            units = abs(leg.ratio)
+            cash += -units * price if buying_leg else units * price
+            cash -= self.config.costs.leg_fee(units, price, spot)
+            if liquidation and self.config.rules is not None:
+                cash -= self.config.rules.liquidation_fee(units, price, spot)
+        return cash
 
     def _inside_band(self, target: float) -> bool:
         band, current = self.config.rebalance_band, self.position
@@ -166,6 +257,10 @@ class PaperBroker:
             leg_price *= (1 + slip) if buying_leg else (1 - slip)
             price += leg.ratio * leg_price
             fees += self.config.costs.leg_fee(qty * abs(leg.ratio), leg_price, snap.spot)
+            if reason == "liquidation" and self.config.rules is not None:
+                fees += self.config.rules.liquidation_fee(
+                    qty * abs(leg.ratio), leg_price, snap.spot
+                )
         self.cash -= contracts * price + fees
         self.fees_paid += fees
         self.position += contracts

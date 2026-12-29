@@ -29,6 +29,7 @@ class RunResult:
     def report(self) -> dict[str, Any]:
         config = asdict(self.config)
         config["costs"] = repr(self.config.costs)
+        config["rules"] = None if self.config.rules is None else repr(self.config.rules)
         return {
             "strategy": self.strategy,
             "config": config,

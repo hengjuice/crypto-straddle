@@ -5,7 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from crypto_straddle.execution.costs import CostModel, ProportionalCosts
-from crypto_straddle.venues.deribit import DeribitFees, DeribitVenue
+from crypto_straddle.execution.margin import ContractRules
+from crypto_straddle.venues.deribit import DeribitFees, DeribitRules, DeribitVenue
 from crypto_straddle.venues.derive import DeriveFees, DeriveVenue
 from crypto_straddle.venues.interface import Venue
 
@@ -19,6 +20,11 @@ VENUES: dict[str, Callable[[], Venue]] = {
 COSTS: dict[str, Callable[[], CostModel]] = {
     "derive": DeriveFees,
     "deribit": DeribitFees,
+}
+
+# name -> lot sizes, margin and liquidation; venues left out use the simple collateral rule
+RULES: dict[str, Callable[[], ContractRules]] = {
+    "deribit": DeribitRules,
 }
 
 
@@ -35,6 +41,11 @@ def costs_for(venue: str) -> CostModel:
     return factory() if factory else ProportionalCosts()
 
 
+def rules_for(venue: str) -> ContractRules | None:
+    factory = RULES.get(venue)
+    return factory() if factory else None
+
+
 def accounting_for(venue: str) -> dict[str, str]:
     """Label the supported Deribit ledger explicitly; USDC is not converted to USD."""
     if venue == "deribit":
@@ -47,4 +58,4 @@ def accounting_for(venue: str) -> dict[str, str]:
     return {}
 
 
-__all__ = ["COSTS", "VENUES", "Venue", "costs_for", "make_venue"]
+__all__ = ["COSTS", "RULES", "VENUES", "Venue", "costs_for", "make_venue", "rules_for"]

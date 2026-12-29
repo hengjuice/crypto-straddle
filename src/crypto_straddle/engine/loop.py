@@ -35,6 +35,7 @@ def run(
     reported_fills = 0
     for snap in snapshots:
         broker.sync(snap)
+        broker.liquidate(snap)
         if pending is not None:
             broker.rebalance(snap, pending)
         context.update(snap, broker.position)

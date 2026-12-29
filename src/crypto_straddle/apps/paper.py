@@ -10,7 +10,7 @@ from crypto_straddle.data import LiveFeed, RecordingWriter, StreamStats, stream
 from crypto_straddle.engine import EVENTS_FILE, EventLog, RunResult, run
 from crypto_straddle.execution import BrokerConfig
 from crypto_straddle.strategies import Strategy
-from crypto_straddle.venues import accounting_for
+from crypto_straddle.venues import accounting_for, rules_for
 
 
 def paper_trade(
@@ -28,7 +28,9 @@ def paper_trade(
     and ``events.jsonl`` (followed live by the dashboard). Returns ``(None, stats)`` if no
     snapshot was collected at all.
     """
-    config = replace(config or BrokerConfig(), costs=feed.venue.costs())
+    config = replace(
+        config or BrokerConfig(), costs=feed.venue.costs(), rules=rules_for(feed.venue.name)
+    )
     stats = StreamStats()
     with (
         RecordingWriter(out_dir / "snapshots.jsonl") as recorder,

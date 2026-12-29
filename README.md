@@ -125,14 +125,53 @@ To use testnet, set **both** `DERIBIT_API_URL` to
 `wss://test.deribit.com/ws/api/v2` before starting the command. Production public data
 is the default. Testnet liquidity does not represent production liquidity.
 
-The existing paper broker still uses simplified short collateral, fractional base
-units without exchange lot rounding, last-known quotes when rolling, and an uncapped
-final close. It does not reproduce Deribit portfolio margin, liquidations, expiry
-delivery or queue position. These are paper simulations, with no exchange order API.
+#### Lot sizes, margin and liquidation
+
+Deribit paper runs and backtests follow Deribit's published rules for linear USDC
+options in a segregated standard margin account, its default margin model. The values
+are fixed copies in `venues/deribit/rules.py`, checked on 2026-12-29.
+
+| | BTC | ETH |
+|---|---|---|
+| Order size and step (coins) | 0.01 | 0.1 |
+| Initial margin, short call | `max(0.15 - OTM/S, 0.10) * S + mark` | `max(0.20 - OTM/S, 0.13) * S + mark` |
+| Initial margin, short put | `max((0.15 - OTM/S) * S, 0.10 * K) + mark` | `max((0.20 - OTM/S) * S, 0.13 * K) + mark` |
+| Maintenance margin, short call | `0.075 * S + mark` | `0.10 * S + mark` |
+| Maintenance margin, short put | `0.075 * min(S, K) + mark` | `0.10 * min(S, K) + mark` |
+
+`S` is the index, `K` the strike and `OTM` how far the option is out of the money.
+
+- **Lots:** orders round down to whole lots; a target below one lot is not traded.
+- **Opening shorts:** a short can grow only while the cash balance covers initial margin
+  after the trade. This replaces the simple premium-based collateral rule, and usually
+  makes shorts much smaller for the same capital.
+- **Liquidation:** at each snapshot, if maintenance margin exceeds the cash balance, the
+  broker buys back the fewest lots that restore it, up to the visible size. It pays the
+  taker fee plus `min(0.0019 * S, 0.25 * option_price)` per coin. Such fills have the
+  reason `liquidation`, and `report.json` counts them under `broker`.
+- **Longs:** premium is paid in full, so they need no margin and are never liquidated.
+
+What remains approximate:
+
+- The index stands in for the expiry's underlying mark price in the `OTM/S` term.
+- Both legs are margined separately and added up, with no offset for a straddle or
+  strangle. Portfolio margin and cross-collateral are not modeled.
+- The minimum order size is also used as the size step.
+- Liquidation closes both legs together at top of book, and is checked only once per
+  snapshot, so moves between snapshots are missed. Deribit's own order of closing
+  positions is not reproduced.
+- A loss larger than the account leaves a negative balance; there is no insurance fund.
+- Price ticks, margin for resting orders, expiry delivery and its fee, and queue position
+  are not modeled. Rolling still uses last-known quotes, and the final close is uncapped.
+
+These are paper simulations, with no exchange order API.
 
 References: [instrument metadata](https://docs.deribit.com/api-reference/market-data/public-get_instruments),
 [ticker subscriptions](https://docs.deribit.com/subscriptions/market-data/tickerinstrument_nameinterval),
-and [standard fees](https://support.deribit.com/hc/en-us/articles/25944746248989-Fees).
+[linear USDC option sizes and margin](https://support.deribit.com/hc/en-us/articles/31424932728093-Linear-USDC-Options),
+[margin balance](https://support.deribit.com/hc/en-us/articles/25944811317149),
+[liquidations](https://support.deribit.com/hc/en-us/articles/25944769313309-Liquidations),
+and [standard and liquidation fees](https://support.deribit.com/hc/en-us/articles/25944746248989-Fees).
 
 Engine-specific help and parameters remain available:
 

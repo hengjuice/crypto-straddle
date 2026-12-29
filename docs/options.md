@@ -155,7 +155,7 @@ registers them by name for the CLI.
 
 | To add... | Create | Then register in |
 |---|---|---|
-| A venue (e.g. Deribit) | `venues/deribit/` implementing `spot`, `options`, `option_quotes`, `costs` | `venues/__init__.py` (`VENUES`, `COSTS`) |
+| A venue | `venues/<name>/` implementing `spot`, `options`, `option_quotes`, `costs` | `venues/__init__.py` (`VENUES`, `COSTS`, and optionally `RULES` for lot sizes and margin) |
 | A package shape (e.g. call spread) | `products/library/call_spread.py` returning legs with ratios (negative = sold) | `products/__init__.py` |
 | A strategy | `strategies/library/my_strategy.py` with `decide(snapshot, context)` | `strategies/__init__.py` |
 | A reusable signal | `strategies/signals/my_signal.py` | (import it from your strategy) |
@@ -170,6 +170,9 @@ Pricing, sizing, fees, recording, backtesting and paper trading then work with i
 - **Fills:** buys pay the ask, sells receive the bid, leg by leg. Positions are valued at their exit price.
 - **Fees:** each venue sets its own. Derive charges per leg `$0.50 + contracts × min(0.03% × spot, 12.5% × price)`.
 - **Size:** each fill is capped at the visible size of the thinnest leg. The final close is never capped.
+- **Lots, margin and liquidation:** on Deribit, orders are whole lots, shorts must meet initial margin,
+  and a maintenance shortfall triggers a partial buy-back. See [Deribit in the README](../README.md#deribit).
+  Derive still uses fractional sizes and a flat 1.5× premium collateral rule.
 - **Rebalancing:** same-side resizes under 20% are skipped, to save costs.
 - **Strike changes:** if the product switches to a new package, the old one is closed at its last quotes.
 
@@ -182,7 +185,6 @@ Pricing, sizing, fees, recording, backtesting and paper trading then work with i
 ## Roadmap
 
 - [ ] Delta-hedge with the perpetual
-- [ ] Deribit adapter
 - [ ] Walk-forward evaluation on longer recordings
 - [ ] Better volatility forecasts (EWMA, HAR)
 

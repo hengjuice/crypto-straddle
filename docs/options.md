@@ -199,7 +199,7 @@ position is therefore unhedged for one snapshot, and the hedge outlives a closed
 | Item | How it is modelled |
 |---|---|
 | Spread | Buys pay the perpetual's ask, sells receive its bid, up to the visible size. The final close is not capped. |
-| Fees | Standard taker rates: Derive `$0.10 + 0.03%` of notional per order, Deribit `0.035%`. `PERP_COSTS` in `venues/__init__.py` holds them. |
+| Fees | Standard taker rates: Derive `$0.01 + 0.03%` of notional per order, Deribit `0.035%`. These are the rates the venues' APIs returned on 2026-12-29. `PERP_COSTS` in `venues/__init__.py` holds them. |
 | Funding | Charged for the time between snapshots at the last recorded rate. Positive rates cost a long hedge and pay a short one. |
 
 **Results.** `equity` and the headline PnL include the hedge. The two parts are reported

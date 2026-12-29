@@ -239,7 +239,7 @@ def test_backtest_cli_hedges_old_recordings_at_spot_and_says_so(tmp_path, capsys
     report = json.loads((out / "report.json").read_text())
     h = report["hedge"]
     assert h["price_source"] == "spot_proxy" and h["funding"] == 0 and h["trades"] >= 2
-    assert "base_fee=0.1" in h["costs"]  # Derive's perpetual fees
+    assert "base_fee=0.01" in h["costs"]  # Derive's perpetual fees
     assert report["metrics"]["pnl"] == pytest.approx(h["option_pnl"] + h["pnl"])
     assert len(pd.read_parquet(out / "hedge_fills.parquet")) == h["trades"]
     equity = pd.read_parquet(out / "equity.parquet")
@@ -317,7 +317,7 @@ def test_deribit_perpetual_converts_eight_hour_funding_to_hourly():
 
 
 def test_perpetual_fees():
-    assert perp_costs_for("derive").leg_fee(0.5, 60_000, 60_000) == pytest.approx(0.1 + 9)
+    assert perp_costs_for("derive").leg_fee(0.5, 60_000, 60_000) == pytest.approx(0.01 + 9)
     assert perp_costs_for("deribit").leg_fee(-0.5, 60_000, 60_000) == pytest.approx(10.5)
     assert perp_costs_for("new").leg_fee(1, 60_000, 60_000) == pytest.approx(30)
     assert perp_costs_for("derive").leg_fee(0, 60_000, 60_000) == 0

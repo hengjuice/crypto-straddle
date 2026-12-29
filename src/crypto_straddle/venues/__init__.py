@@ -21,11 +21,11 @@ COSTS: dict[str, Callable[[], CostModel]] = {
     "deribit": DeribitFees,
 }
 
-# name -> taker fees for the perpetual used by the delta hedge, checked 2026-12-29:
-# https://help.derive.xyz/en/articles/8691534-what-are-the-fees
-# https://support.deribit.com/hc/en-us/articles/25944746248989-Fees
+# name -> taker fees for the perpetual used by the delta hedge, as returned for
+# BTC by each venue's public ``get_instrument`` on 2026-12-29. Derive's help page lists a $0.10
+# base fee instead of $0.01. Check the venue's current schedule before trusting results.
 PERP_COSTS: dict[str, Callable[[], CostModel]] = {
-    "derive": lambda: PerpFees(taker_rate=0.0003, base_fee=0.1),
+    "derive": lambda: PerpFees(taker_rate=0.0003, base_fee=0.01),
     "deribit": lambda: PerpFees(taker_rate=0.00035),
 }
 

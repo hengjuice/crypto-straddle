@@ -26,6 +26,10 @@ def strategy_catalog() -> dict[str, StrategySpec]:
         if name in specs:
             raise ValueError(f"Strategy name collision: {name}")
         specs[name] = StrategySpec(
-            name, "options", tuple(sorted(VENUES)), ("backtest", "paper"), "Option-package strategy"
+            name,
+            "options",
+            tuple(sorted(VENUES)),
+            ("backtest", "walk-forward", "paper"),
+            "Option-package strategy",
         )
     return specs

@@ -117,10 +117,102 @@ flowchart LR
 | `straddle record` | live venue → saved to disk | no |
 | `straddle paper` | live venue → saved to disk **and** traded | yes |
 | `straddle backtest` | saved recordings, replayed in time order | yes |
+| `straddle walk-forward` | saved recordings, split into training and test windows | yes, once per parameter set and window |
 | `straddle dashboard` | the `runs/` folder | no, it only displays results |
 
 A decision is always filled on the **next** snapshot, so a strategy can never trade on prices
 it had no time to react to.
+
+---
+
+## Walk-forward evaluation
+
+A backtest that tunes and scores a strategy on the same data flatters it. `walk-forward`
+chooses parameters on one window and tests that choice on the next, then moves both forward
+by one test window:
+
+```
+fold 1  [------ train ------][ test ]
+fold 2          [------ train ------][ test ]
+fold 3                  [------ train ------][ test ]
+```
+
+```bash
+uv run straddle walk-forward --data data/derive/ \
+  --train-hours 336 --test-hours 168 \
+  --param entry=0.2,0.1,0.3 --param lookback_seconds=900,1800,3600
+```
+
+Every combination of the `--param` values is tried on each training window, and the one with
+the best `--objective` (`pnl` after fees, or `sharpe`) is used on the test window. Ties keep
+the earlier combination, so list the value you would use by default first. Without `--param`
+the defaults are tested as they are.
+
+| File | Contents |
+|---|---|
+| `report.json` | `out_of_sample` totals, then each fold's chosen parameters with its `in_sample` and `out_of_sample` results kept apart |
+| `oos_equity.parquet`, `oos_fills.parquet` | test windows only |
+| `in_sample_candidates.parquet` | training score of every combination; never a performance result |
+
+How the windows are run:
+
+- **No test data reaches the choice.** At the start of a window, signals are warmed up with
+  earlier spot prices only.
+- **Every window starts flat, with the same capital, and ends flat.** Profits add up rather than
+  compound, and closing at each window end costs a little more than trading straight through.
+- **Incomplete test windows are dropped** (`unused_seconds`), and folds with fewer than two
+  snapshots in a window are listed in `skipped_folds`. `max_gap_seconds` shows holes in the rest.
+- **`folds_without_training_trades`** lists folds where no combination traded in training. The
+  choice there means nothing.
+
+Annualized Sharpe is meaningless on windows of minutes or hours. Trying more combinations,
+or rerunning after looking at the out-of-sample result, makes that result optimistic again.
+
+### How long a recording is needed
+
+The sample in `tests/options/fixtures/` is 132 snapshots over 3 minutes. It only checks that the
+code runs. Results from it, good or bad, say nothing about the strategy.
+
+What counts is days, not snapshots. The products pick the nearest expiry at least 6 hours away,
+and `vol-gap` stays out within 12 hours of expiry. With daily expiries at 08:00 UTC, that is one
+cycle a day with no trading from about 20:00 to 02:00 UTC, so use windows of whole days.
+
+| Goal | Recording | Why |
+|---|---|---|
+| Check the pipeline on real data | 3 days (`--train-hours 48 --test-hours 24`) | One fold |
+| First look at costs and stability | 5 weeks (`336` / `168`) | Three one-week tests; enough to see fees outweigh the signal, not to show an edge |
+| Evidence of an edge | A year or more of test windows | See below |
+
+A Sharpe ratio measured over `T` years has a standard error of roughly `1 / sqrt(T)`. A strategy
+whose true Sharpe is 2 therefore needs about 1 year of out-of-sample results to stand two standard
+errors above zero, and one whose true Sharpe is 1 needs about 4 years. Vendor history, converted
+as described in `data/historical.py`, is the practical way to get there sooner.
+
+### How to collect it
+
+```bash
+mkdir -p data/derive
+while true; do
+  uv run straddle record --venue derive --product strangle --interval 5 \
+    --minutes 50400 --out "data/derive/btc_strangle_$(date -u +%Y%m%dT%H%M%SZ).jsonl"
+  sleep 30
+done
+```
+
+- **Use a machine that stays on.** The recorder exits after 5 failed polls in a row; the loop
+  starts it again in a new file. Pass the folder to `--data` and the files are merged in time order.
+- **Keep one venue, underlying and product per folder.** Mixing them is rejected.
+- **Record every 5 seconds, and do not change it midway.** Realized volatility and the delay
+  before a fill both depend on the interval, so results from different intervals are not comparable.
+  `vol-gap` needs 30 points in its 15-minute lookback, so it never trades if polls are over 31
+  seconds apart.
+- **Expect about 14 MB a day** at 5 seconds with two legs, so 0.5 GB for 5 weeks and 5 GB for a year.
+- **Expect about 3 seconds of computing per recorded day, per combination.** Nine combinations over
+  5 weeks take roughly 20 minutes. One fold is held in memory, about 0.6 GB for 3 weeks of data.
+- **Check the recording version before starting a long run.** Version 2 (`"v": 2` on each line)
+  stores quotes only for the package selected at that moment. When the strike changes, a held
+  position has no more quotes, so it is closed at its last ones, and no later code change can
+  recover the missing prices. If strike handling is about to change, start recording after it does.
 
 ---
 
@@ -142,7 +234,7 @@ src/crypto_straddle/
 ├── data/          live feed, recordings, historical sources
 ├── execution/     paper broker and fee models
 ├── engine/        event loop, event log, results, metrics
-├── apps/          record · backtest · paper workflows
+├── apps/          record · backtest · walk-forward · paper workflows
 ├── dashboard/     local web UI: server, run store, static page
 └── cli.py
 ```
@@ -183,7 +275,7 @@ Pricing, sizing, fees, recording, backtesting and paper trading then work with i
 
 - [ ] Delta-hedge with the perpetual
 - [ ] Deribit adapter
-- [ ] Walk-forward evaluation on longer recordings
+- [x] Walk-forward evaluation (the tool; it still needs a long recording)
 - [ ] Better volatility forecasts (EWMA, HAR)
 
 ## Development

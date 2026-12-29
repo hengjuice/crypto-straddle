@@ -68,6 +68,13 @@ uv --cache-dir .uv-cache run --locked trading backtest --strategy vol-gap --venu
 uv --cache-dir .uv-cache run --locked trading backtest --strategy flat --venue derive --data data/derive/session.jsonl --output runs/flat-session
 ```
 
+Choose parameters on one window of a long recording and test them on the next
+([how it works and how much data it needs](docs/options.md#walk-forward-evaluation)):
+
+```powershell
+uv --cache-dir .uv-cache run --locked trading walk-forward --strategy vol-gap --venue derive --data data/derive --train-hours 336 --test-hours 168 --param entry=0.2,0.1,0.3 --output runs/vol-gap-walk-forward
+```
+
 Paper-trade options using live public quotes:
 
 ```powershell
@@ -170,7 +177,7 @@ crypto-straddle/
       data/                      Live feeds, recording and replay
       execution/                 Paper fills, sizing and fees
       engine/                    Event loop, accounting and metrics
-      apps/                      Record, backtest and paper workflows
+      apps/                      Record, backtest, walk-forward and paper
       dashboard/                 Options dashboard and static assets
   tests/
     test_cli.py                  Shared routing and engine integration

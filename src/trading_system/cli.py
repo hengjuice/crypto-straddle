@@ -13,7 +13,7 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser("list", help="show supported strategies, exchanges and modes")
     commands.add_parser("doctor", help="check installed engine bindings offline")
     # Engine-specific flags are forwarded verbatim, including --help.
-    for name in ("backtest", "paper"):
+    for name in ("backtest", "walk-forward", "paper"):
         child = commands.add_parser(name, add_help=False, help=f"{name} a selected strategy")
         child.add_argument("--strategy", required=True, help="run 'trading list' for choices")
         child.add_argument("--venue", required=True)
@@ -74,10 +74,10 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"{spec.name} supports modes: {', '.join(spec.modes)}")
     if spec.engine == "options":
         # Backtests derive their exchange and product from the recording itself.
-        if args.command == "backtest":
+        if args.command in ("backtest", "walk-forward"):
             return _options(
                 [
-                    "backtest",
+                    args.command,
                     "--strategy",
                     spec.name,
                     "--venue",

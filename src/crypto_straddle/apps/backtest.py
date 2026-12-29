@@ -13,6 +13,11 @@ from crypto_straddle.strategies import Strategy
 from crypto_straddle.venues import accounting_for, costs_for
 
 
+def venue_config(venue: str) -> BrokerConfig:
+    """Broker defaults for a recorded venue, shared by single backtests and walk-forward."""
+    return BrokerConfig(costs=costs_for(venue))
+
+
 def backtest(
     source: Iterable[Snapshot],
     strategy: Strategy,
@@ -31,7 +36,7 @@ def backtest(
     if first is None:
         raise ValueError("historical source produced no snapshots")
     if config is None:
-        config = BrokerConfig(costs=costs_for(first.venue))
+        config = venue_config(first.venue)
     stream = itertools.chain([first], snapshots)
     if events_path is None:
         result = run(stream, strategy, config)

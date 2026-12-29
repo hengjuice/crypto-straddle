@@ -171,11 +171,30 @@ Pricing, sizing, fees, recording, backtesting and paper trading then work with i
 - **Fees:** each venue sets its own. Derive charges per leg `$0.50 + contracts × min(0.03% × spot, 12.5% × price)`.
 - **Size:** each fill is capped at the visible size of the thinnest leg. The final close is never capped.
 - **Rebalancing:** same-side resizes under 20% are skipped, to save costs.
-- **Strike changes:** if the product switches to a new package, the old one is closed at its last quotes.
+- **Strikes:** an open position keeps its original strikes and expiry. The product's current
+  selection is used only to open a position from flat, or on the other side after a reversal.
+  While a position is open, strategies see the held package, so `vol-gap` applies its volatility,
+  spread and time-to-expiry limits to that package rather than to the nearest strike.
+- **Missing quotes:** if the held package is not quoted for a moment, it keeps its last known value
+  and is not traded. `broker.unquoted` in `report.json` counts the steps that could not trade.
+- **Expiry:** a position still open at expiry settles at intrinsic value, using the spot price seen
+  closest to expiry, with no delivery fee. Its fill has the reason `expiry`.
+
+### Recordings
+
+Each snapshot holds the selected package plus quotes for every option selected earlier in the
+same recording, until it expires. That covers any position a backtest of that recording can hold.
+
+- **Older recordings (`"v": 2`)** still load, but hold only the selected package. When the selection
+  changes in one of them, the open position is closed at its last quotes, as before. These closes
+  have the reason `roll` and are counted in `broker.rolls`. Record new data to avoid them.
+- **Several recordings in one backtest:** a new file does not know what was selected in the previous
+  one, so a position carried into it may have no quotes until its strikes are selected again.
 
 ## Limitations
 
 - Paper trading at displayed top of book only. No queue position or market impact.
+- A position kept through a large move drifts away from the money, so its delta grows and its volatility exposure shrinks.
 - Positions are not delta-hedged, so results include price direction as well as volatility.
 - On Derive, fees and spreads currently outweigh short-horizon edges. Check `runs/` before drawing conclusions.
 

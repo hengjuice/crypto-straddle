@@ -7,7 +7,7 @@ import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 
-from crypto_straddle.core import Option, Snapshot
+from crypto_straddle.core import Option, Package, Quote, Snapshot
 from crypto_straddle.data.recording import RecordingWriter
 from crypto_straddle.products.interface import MarketView, Product
 from crypto_straddle.venues.interface import Venue
@@ -16,7 +16,11 @@ log = logging.getLogger(__name__)
 
 
 class LiveFeed:
-    """Combines a venue and a product: each :meth:`poll` returns the package to trade now."""
+    """Combines a venue and a product: each :meth:`poll` returns the package to trade now.
+
+    Every option selected so far keeps being quoted until it expires. A position can only have
+    been opened in a selected package, so it can always be marked, live or from a recording.
+    """
 
     def __init__(
         self,
@@ -34,12 +38,28 @@ class LiveFeed:
         self.clock = clock
         self._options: list[Option] = []
         self._loaded_at: float | None = None
+        self._selected: dict[str, int] = {}  # option name -> expiry, for every past selection
 
     def _options_stale(self, now: float) -> bool:
         if self._loaded_at is None or now - self._loaded_at >= self.instrument_refresh_seconds:
             return True
         # a listed expiry has passed: reload early, at most once a minute
         return any(o.expiry <= now for o in self._options) and now - self._loaded_at >= 60.0
+
+    def _other_quotes(self, market: MarketView, package: Package) -> tuple[Quote, ...]:
+        """Current quotes for earlier selections that are not part of ``package``."""
+        current = {
+            leg.instrument.name: leg.instrument.expiry
+            for leg in package.legs
+            if isinstance(leg.instrument, Option)
+        }
+        self._selected.update(current)
+        self._selected = {n: e for n, e in self._selected.items() if e > market.now}
+        return tuple(
+            quote
+            for name, expiry in self._selected.items()
+            if name not in current and (quote := market.quotes(expiry).get(name)) is not None
+        )
 
     def poll(self) -> Snapshot | None:
         """A snapshot, or None if nothing passes the product's liquidity rules right now."""
@@ -58,12 +78,14 @@ class LiveFeed:
         package = self.product.select(market)
         if package is None:
             return None
+        quotes = self._other_quotes(market, package)
         return Snapshot(
             ts=self.clock(),
             venue=self.venue.name,
             underlying=self.underlying,
             spot=spot,
             package=package,
+            quotes=quotes,
         )
 
     def close(self) -> None:

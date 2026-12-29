@@ -25,6 +25,8 @@ def run(
     A decision made on one snapshot is filled on the *next* one, so a strategy never
     trades at prices it had no time to react to. ``snapshots`` can be a list, a
     historical source, or a live stream: the loop is identical for all three.
+    While a position is open, the strategy, equity and event log all see the package that is
+    held, not the one the product would select now.
     If ``events`` is given, every step, fill and the final result are emitted to it.
     """
     broker = PaperBroker(config)
@@ -37,6 +39,7 @@ def run(
         broker.sync(snap)
         if pending is not None:
             broker.rebalance(snap, pending)
+        snap = broker.view(snap)
         context.update(snap, broker.position)
         equity = broker.equity(snap)
         result.times.append(snap.ts)

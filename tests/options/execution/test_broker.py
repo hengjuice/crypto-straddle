@@ -15,8 +15,8 @@ def test_long_buys_every_leg_at_the_ask_and_pays_per_leg_fees():
     broker._execute(s, s.package, 1.0, reason="signal")
     fill = broker.fills[-1]
     assert fill.price == 1020.0
-    assert fill.fees == pytest.approx(2 * (0.5 + 18.0))
-    assert broker.cash == pytest.approx(10_000 - 1020 - 37)
+    assert fill.fees == pytest.approx(2 * (0.1 + 18.0))
+    assert broker.cash == pytest.approx(10_000 - 1020 - 36.2)
     assert broker.equity(s) == pytest.approx(broker.cash + 980)  # valued at the exit (bid) price
 
 

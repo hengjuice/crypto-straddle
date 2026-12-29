@@ -168,7 +168,7 @@ Pricing, sizing, fees, recording, backtesting and paper trading then work with i
 ## Simulation rules
 
 - **Fills:** buys pay the ask, sells receive the bid, leg by leg. Positions are valued at their exit price.
-- **Fees:** each venue sets its own. Derive charges per leg `$0.50 + contracts × min(0.03% × spot, 12.5% × price)`.
+- **Fees:** each venue sets its own. Derive charges per leg `$0.10 + contracts × min(0.03% × spot, 12.5% × price)`.
 - **Size:** each fill is capped at the visible size of the thinnest leg. The final close is never capped.
 - **Rebalancing:** same-side resizes under 20% are skipped, to save costs.
 - **Strike changes:** if the product switches to a new package, the old one is closed at its last quotes.

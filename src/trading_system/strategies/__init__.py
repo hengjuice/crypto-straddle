@@ -1,1 +1,0 @@
-"""Reusable trading strategies."""

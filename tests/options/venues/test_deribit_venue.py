@@ -11,10 +11,9 @@ from crypto_straddle.products import Strangle
 from crypto_straddle.strategies import VolGap
 from crypto_straddle.venues import COSTS, VENUES, costs_for
 from crypto_straddle.venues.deribit import DeribitClient, DeribitError, DeribitFees, DeribitVenue
+from crypto_straddle.cli import main
 from crypto_straddle.venues.deribit.client import TickerStream
 from crypto_straddle.venues.deribit.venue import parse_option, parse_ticker
-from trading_system.catalog import strategy_catalog
-from trading_system.cli import main
 
 NOW = 1_796_373_000.0
 EXPIRY = int(NOW + 86400 * 7)
@@ -228,7 +227,6 @@ def test_mock_connector_to_live_feed_selects_real_quoted_package():
 
 def test_deribit_fee_cap_and_registry():
     assert "deribit" in VENUES and "deribit" in COSTS
-    assert "deribit" in strategy_catalog()["vol-gap"].venues
     assert isinstance(costs_for("deribit"), DeribitFees)
     fee = DeribitFees()
     assert fee.leg_fee(2, 500, 60000) == pytest.approx(36)
